@@ -4,6 +4,8 @@
 
 当前为 **0.8.1 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
 
+[下载 Windows ZIP](https://github.com/roolefight/git4codex/releases/download/v0.8.1/git-workbench-windows-x64-0.8.1.zip) · [版本说明与校验和](https://github.com/roolefight/git4codex/releases/tag/v0.8.1) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
+
 ## 使用
 
 解压 Windows 发布包，运行 `git-workbench.exe`。需要 Windows 10/11 x64 和可在 PATH 中调用的 Git。也可传入仓库或 Worktree 路径：
