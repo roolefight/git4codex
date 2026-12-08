@@ -1,0 +1,4 @@
+Oniguruma, bundled by the Rust onig_sys 69.9.3 crate.
+https://github.com/kkos/oniguruma
+The upstream BSD-style license is included in LICENSE.
+The library is linked into the standalone executable for syntax highlighting.

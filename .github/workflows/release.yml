@@ -1,0 +1,57 @@
+name: Release native Windows app
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Existing Cargo version tag, for example v0.8.0
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: windows-latest
+    permissions:
+      contents: write
+      packages: write
+    env:
+      RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: ${{ inputs.tag || github.ref }}
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install 1.96.1 --profile minimal
+      - name: Check release version
+        shell: pwsh
+        run: |
+          $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
+          if ($env:RELEASE_TAG -ne "v$version") { throw 'Tag and Cargo version differ.' }
+      - run: cargo +1.96.1 test --locked
+      - run: cargo +1.96.1 build --release --locked
+      - name: Verify native Git editor integration
+        run: ./scripts/desktop-rebase-smoke.ps1
+      - name: Package native executable and licenses
+        run: ./scripts/package-desktop.ps1
+      - name: Publish GitHub Packages
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $package = Get-ChildItem release/GitWorkbench.Desktop.*.nupkg | Select-Object -First 1
+          & ./.runtime/nuget-6.13.2.exe push $package.FullName -Source 'https://nuget.pkg.github.com/roolefight/index.json' -ApiKey $env:GH_TOKEN -NonInteractive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Publish preview release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $assets = @(Get-ChildItem release -File | Where-Object { $_.Name -match '\.(zip|nupkg|sha256)$' } | ForEach-Object FullName)
+          gh release create $env:RELEASE_TAG @assets --verify-tag --prerelease --title "Git Workbench $env:RELEASE_TAG — Windows native preview" --notes-file docs/desktop-parity.md
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -1,0 +1,90 @@
+param([ValidateSet('Commit','Push','Conflict')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0)
+$ErrorActionPreference = 'Stop'
+$projectRoot = Split-Path $PSScriptRoot -Parent
+$fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
+$runtime = Join-Path $projectRoot '.runtime'
+New-Item -ItemType Directory -Path $fixture,$runtime -Force | Out-Null
+New-Item -ItemType Directory -Path (Join-Path $fixture 'src'),(Join-Path $fixture 'config') -Force | Out-Null
+function Git-Fixture([string[]]$GitArguments) {
+    & git -C $fixture @GitArguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw "Git fixture failed: $GitArguments" }
+}
+Git-Fixture @('init','-b','main')
+Git-Fixture @('config','user.name','Workbench Test')
+Git-Fixture @('config','user.email','test@example.invalid')
+Git-Fixture @('config','core.autocrlf','false')
+$source = @'
+export interface Project {
+  id: string;
+  name: string;
+  directory: string;
+}
+
+export async function loadProjects(): Promise<Project[]> {
+  const projects = await repository.list();
+  return projects;
+}
+
+export function selectProject(project: Project) {
+  return project.directory;
+}
+'@
+[IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source)
+[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# Git Workbench`nNative desktop client.`n")
+[IO.File]::WriteAllText((Join-Path $fixture 'config/settings.json'),"{`"theme`":`"dark`"}`n")
+Git-Fixture @('add','.')
+Git-Fixture @('commit','-m','Initialize project management')
+if ($View -eq 'Push') {
+    $remote = Join-Path $projectRoot ('.test-repos/remote-' + [guid]::NewGuid().ToString('N') + '.git')
+    & git init --bare $remote | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Create local test remote failed.' }
+    Git-Fixture @('remote','add','origin',$remote)
+    Git-Fixture @('push','-u','origin','main')
+    [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source.Replace('return projects;','return projects.filter(project => project.directory.length > 0);'))
+    Git-Fixture @('add','.')
+    Git-Fixture @('commit','-m','Keep valid project directories')
+}
+if ($View -eq 'Conflict') {
+    Git-Fixture @('config','merge.conflictStyle','diff3')
+    Git-Fixture @('checkout','-b','feature')
+    [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source.Replace('return projects;','return projects.filter(project => project.name.length > 0);'))
+    Git-Fixture @('commit','-am','Filter project names')
+    Git-Fixture @('checkout','main')
+    [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source.Replace('return projects;','return projects.filter(project => project.directory.length > 0);'))
+    Git-Fixture @('commit','-am','Filter project paths')
+    & git -C $fixture merge feature | Out-Null
+    if ($LASTEXITCODE -ne 1) { throw 'Expected a text conflict in the test fixture.' }
+}
+[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# Git Workbench`nNative desktop client with project switching.`n")
+Git-Fixture @('add','README.md')
+$modified = $source.Replace('return projects;',"return projects.filter(project => project.directory.length > 0);").Replace('return project.directory;',"// Keep the selected worktree separate from the main checkout.`n  return { path: project.directory, id: project.id };")
+if ($View -ne 'Conflict') { [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$modified) }
+[IO.File]::WriteAllText((Join-Path $fixture 'src/worktree.rs'),"pub fn is_clean(changes: usize) -> bool { changes == 0 }`n")
+if ($ExtraFiles -gt 0) {
+    $extraDirectory = Join-Path $fixture 'many-files'
+    New-Item -ItemType Directory -Path $extraDirectory -Force | Out-Null
+    for ($index=0; $index -lt $ExtraFiles; $index++) { [IO.File]::WriteAllText((Join-Path $extraDirectory "file-$index.rs"),"pub const VALUE: usize = $index;`n") }
+}
+$capture = Join-Path $runtime ('desktop-' + [guid]::NewGuid().ToString('N') + '.png')
+$env:GIT_WORKBENCH_CAPTURE = $capture
+$env:GIT_WORKBENCH_SMOKE_VIEW = $View
+$executable = Join-Path $projectRoot 'target/release/git-workbench.exe'
+$process = Start-Process -FilePath $executable -ArgumentList @('--smoke',('"' + $fixture + '"')) -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $runtime 'desktop-smoke.stderr')
+$samples = @()
+$started = Get-Date
+while (-not $process.HasExited -and ((Get-Date)-$started).TotalSeconds -lt 60) {
+    $process.Refresh()
+    $samples += [pscustomobject]@{ Seconds=[math]::Round(((Get-Date)-$started).TotalSeconds,2); WorkingSetMiB=[math]::Round($process.WorkingSet64/1MB,2); PrivateMiB=[math]::Round($process.PrivateMemorySize64/1MB,2); CpuSeconds=$process.TotalProcessorTime.TotalSeconds }
+    Start-Sleep -Seconds 1
+}
+if (-not $process.HasExited) { Stop-Process -Id $process.Id; throw 'Application did not exit after smoke test.' }
+$process.WaitForExit()
+$report = [pscustomobject]@{ ExitCode=$process.ExitCode; Capture=$capture; Fixture=$fixture; View=$View; ExtraFiles=$ExtraFiles; Samples=$samples }
+$report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $runtime 'desktop-memory.json')
+$report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $runtime "desktop-memory-$View-$ExtraFiles.json")
+$report | Select-Object ExitCode,Capture,Fixture | ConvertTo-Json
+$samples | Select-Object -Last 5 | ConvertTo-Json
+if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $capture)) { Get-Content (Join-Path $runtime 'desktop-smoke.stderr'); throw 'Native rendering smoke test failed.' }
+Add-Type -AssemblyName System.Drawing
+$captureImage = [Drawing.Image]::FromFile($capture)
+try { if ($captureImage.Width -lt 900 -or $captureImage.Height -lt 600) { throw 'The framebuffer is too small to verify the desktop layout.' } } finally { $captureImage.Dispose() }

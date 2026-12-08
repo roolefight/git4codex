@@ -1,0 +1,218 @@
+[
+  {
+    "path": "icons/src/expui/fileTypes/Csharp.svg",
+    "sha": "cc74ead1e3e30e84c5125fe57d463e734f401815"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/Csharp_dark.svg",
+    "sha": "c0b2a9df326cabb5b775cdb78876da6e008676e5"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/archive.svg",
+    "sha": "87bbbeeceb847e4632b24d0c4d3371ee3e758350"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/archive_dark.svg",
+    "sha": "ab3cae2cc5e2bb2bfc297cbe8841f703c384e0b9"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/c.svg",
+    "sha": "b7a663f5ac88e29b5ac7b29a225c234995d694b8"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/c_dark.svg",
+    "sha": "af54552504335d68934c836cc006f499d7702e6e"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/config.svg",
+    "sha": "9f2945d09a1d0cd9bda08048b77c28dd596936a9"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/config_dark.svg",
+    "sha": "a5c20a8ab0e2610d818103d8c94374596eef6874"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/cpp.svg",
+    "sha": "e8c8c1949cb1e8000832d3ca801d7605ad011833"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/cpp_dark.svg",
+    "sha": "3c4442388753762637398ec35ad8f9d0884f202d"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/css.svg",
+    "sha": "929203773c03b2e0c1dbdc02a59074b4bd9fd89f"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/css_dark.svg",
+    "sha": "f541ee8c7707afbb3971294add79837ae63d1c1d"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/docker.svg",
+    "sha": "a4f9cab9186c3f6c3c6d192db289e4056f1e0cb4"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/docker_dark.svg",
+    "sha": "5369a264a74a922eca541c1ec1b95eaa57426fd6"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/graphql.svg",
+    "sha": "d4dd36ac36729a17a83dad7cf3a55caac0af53b8"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/graphql_dark.svg",
+    "sha": "a0095957db6e7ea6243a8b62668c2af77fd345b7"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/html.svg",
+    "sha": "c446cf39eacfa3b78e24136808b6be8d5c306308"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/html_dark.svg",
+    "sha": "9e10d57f169bc2a24dbb3a86024bcf8d6c5692d8"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/image.svg",
+    "sha": "9a09720fae950f65f729edeed4ea91dca6767799"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/image_dark.svg",
+    "sha": "4f189a0e32c89df1743cbaa55c04f50bf3009504"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/java.svg",
+    "sha": "00e1a4c96fb5ec318eb5a5079b6cf18b13ef807a"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/javaScript.svg",
+    "sha": "d7eb6cc8dbb5a644330637c3c7f03323432b98d4"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/javaScript_dark.svg",
+    "sha": "1886170768729e47890ff014c6c039c771440137"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/java_dark.svg",
+    "sha": "155295f592c101dea4464449f145c853a5711222"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/json.svg",
+    "sha": "d8f707dd53d3946245d5dbafe83b6e68e649d077"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/json_dark.svg",
+    "sha": "29371ab71af610b8c703b095db19dc307f308bb0"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/markdown.svg",
+    "sha": "c603fd23631b2bba50dc0b1cdb9932453872095c"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/markdown_dark.svg",
+    "sha": "2d86cd368ccb5f99afdd7ba53aee3facc2d1c384"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/properties.svg",
+    "sha": "547bba7210b66c09ccc13022a698b92a53b33b27"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/properties_dark.svg",
+    "sha": "528d02ebe429a50c5bb6a5c3380e7aac0c1a4f04"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/shell.svg",
+    "sha": "0676afdd7710c741d6dd337f11ea2999a5bfc972"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/shell_dark.svg",
+    "sha": "7022d0c7682049203076679244abc00ac1448252"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/sql.svg",
+    "sha": "a57c04270fa4fad54f297c3a5f4b87e8ec591aa3"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/sql_dark.svg",
+    "sha": "57d62ee804dbc450f64abd8602a9c2613ab39c22"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/text.svg",
+    "sha": "110139cf6798646a7537d37ed9d2ed828883e34b"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/text_dark.svg",
+    "sha": "86468276b483b81361604f9077d9c9d61ddb34ce"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/toml.svg",
+    "sha": "10789f0e9ccc02741768ab8090c57ccada8ec265"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/toml_dark.svg",
+    "sha": "b9e6aea69d9e98767640b80fab715c6418d15b27"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/unknown.svg",
+    "sha": "650a1300e24e2c192ed5733191fd57fcea9c118f"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/unknown_dark.svg",
+    "sha": "01fa4f60a8090872477e365a9f163a84549d7440"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/xml.svg",
+    "sha": "154c1eded3222d8342f5190db5bdbe5ab0c0c212"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/xml_dark.svg",
+    "sha": "8a2eb779d6d72bec3e43e19f93f4e0ecb36395d7"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/yaml.svg",
+    "sha": "9d4031ee225da44b5ac9baf7a65b2c7c1f590e40"
+  },
+  {
+    "path": "icons/src/expui/fileTypes/yaml_dark.svg",
+    "sha": "b173b95d99f72a335c39cf5e9c439aed32d81eb1"
+  },
+  {
+    "path": "icons/src/expui/nodes/folder.svg",
+    "sha": "7ece6b711d1f67a5842029c1fc116ef48e8a0867"
+  },
+  {
+    "path": "icons/src/expui/nodes/folder_dark.svg",
+    "sha": "0af492bada864641178230318c67e6cab5503198"
+  },
+  {
+    "path": "icons/src/language/go.svg",
+    "sha": "4b124a3063a0688a677d53edf7a5e09d9a5d16d1"
+  },
+  {
+    "path": "icons/src/language/go_dark.svg",
+    "sha": "4836a9c53112c77cdb5f4ee906e9f8502a6ddf3d"
+  },
+  {
+    "path": "icons/src/language/kotlin.svg",
+    "sha": "8807b9d227094cd20e170d652ee5eb524496020a"
+  },
+  {
+    "path": "icons/src/language/kotlin_dark.svg",
+    "sha": "2516858ad9615ba7488b7a546cc23559482b5dcb"
+  },
+  {
+    "path": "icons/src/language/python.svg",
+    "sha": "4fa83848c71ccfac949c359675cbd1e0e957f16a"
+  },
+  {
+    "path": "icons/src/language/python_dark.svg",
+    "sha": "0bcf9eea2fca1a7a69eb7604d12642a024259b8d"
+  },
+  {
+    "path": "icons/src/language/rust.svg",
+    "sha": "99275c7a9947f86745fd9fae83baa0294c688815"
+  },
+  {
+    "path": "icons/src/language/rust_dark.svg",
+    "sha": "86a824f9dd7397cddf12c3741bd79dd0c9795ee2"
+  }
+]

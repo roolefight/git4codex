@@ -1,0 +1,24 @@
+IntelliJ Platform file icons and color scheme values
+Copyright 2000-2026 JetBrains s.r.o. and contributors.
+Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+
+Source: https://github.com/JetBrains/intellij-community
+Revision: f897bfcc921dab4d21563c9874e81ef2cddf6069
+
+The unmodified SVG assets are in desktop/assets/jetbrains. icons.json records
+their original paths relative to platform/ and Git blob identifiers.
+Color values in desktop/ui.rs are adapted from:
+  platform/platform-resources/src/themes/expUI/expUI_darkScheme.xml
+  platform/platform-resources/src/themes/expUI/expUI_lightScheme.xml
+  platform/platform-resources/src/DefaultColorSchemesManager.xml
+
+Git Workbench uses these assets within an independently implemented native Rust application.
+It is not affiliated with or endorsed by JetBrains.
+
+Additional unmodified tool icons: platform/icons/src/expui/toolwindows/commit.svg and vcs.svg,
+from revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa.
+
+Diff block / inner highlighting follows TextDiffTypeFactory.java and
+DiffDrawUtil.java at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa,
+including MIDDLE_COLOR_FACTOR = 0.6. The character comparison implementation
+is independent Rust code; it is not the IntelliJ word-diff engine.

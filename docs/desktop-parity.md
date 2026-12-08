@@ -1,0 +1,51 @@
+# 独立桌面应用迁移验收
+
+目标：以 Rust 实现独立 Windows Git 客户端，低内存，布局和操作习惯参照 IDEA；包含 GitHub / GitLab PR 与评审，不包含通用代码编辑器，不依赖 IntelliJ、Codex、JVM、Node 或浏览器运行时。
+
+当前为 0.8.0 开发预览。已实现不等于已达到 IDEA 的完整功能与体验；以下记录实际能力和仍需补齐的内容。
+
+## 已实现能力
+
+| 范围 | 应用行为 | 验证与限制 |
+| --- | --- | --- |
+| 原生窗口 | 左侧 Commit、中央 Diff、底部 Git / Log，分栏调整、收起、放大 | 已检查 1360×900 原生帧缓冲；需继续检查不同 DPI、主题及键盘操作 |
+| 项目与 Worktree | 项目切换、独立草稿；新建或复用分支、打开、锁定、移动、修复、清理登记、移除 | 直接调用 Git 识别根目录；不递归扫描磁盘，不移除含忽略文件的工作树 |
+| Commit | 文件、目录、Ctrl/Shift 多选暂存，块暂存/取消暂存，提交、Amend、Commit and Push、Intent to Add | 真实仓库测试；尚无 IDEA 非暂存模式的 Changelists |
+| Diff | 双栏独立横向滚动、同步纵向滚动，统一视图、行号、高亮、差异导航、复制 | 2 MiB / 20,000 行 / 单行 2,000 字符上限；TS/TSX 独立语法、后台高亮、字符级变化；TS 图标仍复用 JS 图标，比较算法并非 IntelliJ 原算法 |
+| Log | 提交拓扑、100 条分页、文本/作者/日期/路径筛选、分支过滤、提交文件列表 | 隐藏的祖先不伪造连线；更多多选历史操作待补 |
+| 文件历史与 Blame | 任意文件历史、跟踪重命名、按提交查看 Diff，逐行作者和原始提交 | 中文空格路径、重命名和只读性测试通过 |
+| 分支与版本 | 创建、从提交建分支、Detached HEAD、跟踪、重命名、安全删除、Tag、Remotes、Clone / Init、Unshallow | 收藏、批量清理、远端标签推送 UI 待补 |
+| 合并与恢复 | Merge、Rebase、Cherry-pick、Revert、三种 Reset、继续/中止/跳过 | 检查目标及变基中间提交、Revert 恢复文件，防止覆盖忽略文件；保留 Git 原生恢复状态 |
+| 冲突 | 独立 Merge Conflicts 分组；Yours / Result / Theirs 逐块选择、本地/传入/同时保留、完整结果预览，接受整个版本或删除 | 文本按块合并保留上下文和 CRLF，保存前检查外部修改、原子替换并暂存；禁止尚有冲突标记的文本被标记已解决 |
+| 交互式 Rebase | 重排、Pick / Reword / Squash / Fixup / Drop，原生 sequencer | EXE 与 Git 编辑器协议已验证；仅线性历史，最多 500 个提交 |
+| 更新与推送 | FF / Merge / Rebase 更新，Push 审阅目标/提交/文件/Diff，拒绝后更新入口，显式 Force with Lease | 禁用隐式强推、mirror、follow-tags；检查源、URL、租约；审阅暂显示前 100 条 |
+| Stash / Shelf / Patch | 保存、选中文件 Stash、Apply / Pop、Unstash as Branch、Drop / Clear、预览；独立 Shelf、恢复并保留备份；补丁导入导出 | Shelf 保留索引和工作文件；未跟踪文件需先暂存再 Shelve |
+| Submodule | 同步 URL、初始化及递归更新 | 通过系统 Git；完整子模块管理界面待补 |
+| GitHub / GitLab | 账号、PR/MR 状态筛选/详情/Diff、创建/检出、评论、行内评审、批准/请求修改、讨论回复/解决、合并/关闭/重开、CI 与评审状态、本地草稿、批量评审 | Windows 凭据存储；写入须由应用用户确认；18 项模拟接口测试通过；GitLab 按服务版本选择明确编号的草稿发布方式，Request Changes 使用独立 GraphQL 接口，尚无真实账号验收 |
+
+## 发布与资源占用
+
+- Cargo 为当前入口；旧插件源码归档到 `legacy/codex-plugin/`，不参与构建。
+- 当前 48 项全量回归通过；涵盖临时 Git 仓库、托管接口、语法、行内 Diff、冲突块和文件选择。原生变基编辑器协议、Commit / Push / Conflict 渲染另行验证。
+- EXE 静态链接 C 运行库，依赖检查只包含 Windows 系统 DLL。仍需 PATH 中有系统 Git。
+- 完整窗口小仓库采样：工作集约 147 MiB、私有内存约 95 MiB；3,000 个额外改动文件约 163 / 111 MiB。关闭过程中的内存下降不计入测量。此结果不是所有仓库和设备的保证值。
+- 换用静态链接的 Oniguruma 后，相同 TS Diff 从约 224 / 172 MiB 降到上述水平；语法测试从约 4 秒降到 0.08 秒。空闲按事件重绘，测试模式每秒触发一次采样重绘。
+- 曾有一次测试读入旧窗口尺寸，仅生成 64×64 截图，该次数据作废。现在测试使用独立配置并核对截图尺寸。
+- Releases 采用便携 ZIP；Packages 采用包含相同原生程序的 NuGet 包，附许可证和 SHA-256。
+- 发布工作流已切换 Rust。当前仍未发布新的正式版本，需继续验收打包、安装和在线发布。
+
+## 完整目标尚需完成
+
+1. 非暂存模式 Changelists、按选中行暂存、普通三版本 Diff、忽略规则管理、部分回滚。
+2. 保留合并拓扑的交互式变基、更多批量历史和分支操作、完全对应的合并视图键盘交互。
+3. 服务端评审草稿管理、评审人/标签/负责人管理，以及真实权限和服务版本差异验收。
+4. 浅色主题、完整文件类型图标、与 IntelliJ 字词比较算法的差异、更多窗口状态持久化。
+5. 大历史仓库、长时间运行、真实网络中断和账号验收，最终发布。
+
+## 对照来源
+
+Git4Idea 动作固定版本为 `4fcaef298f3f1336317d2e9cb8e99e3788ac58aa`：[backend](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/plugins/git4idea/backend/resources/intellij.vcs.git.backend.xml)、[shared](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/plugins/git4idea/shared/resources/intellij.vcs.git.shared.xml)。122 个动作已列入 [逐项对照表](git4idea-actions.md)，分别标注已接入、部分覆盖和待补齐。
+
+推送对照 `GitPushOperation.java`：先审阅、执行推送、拒绝后的 Merge / Rebase 更新，以及 force-with-lease 的预期远端提交。树、图标、配色及 checkout/stash/worktree 的出处和版本见 `third_party/jetbrains/NOTICE` 与 `docs/git-safety-review.md`。
+
+测试采用临时仓库、回环 HTTP 服务和应用自身渲染截图，不操控浏览器或其他登录会话，不向真实仓库发布评论或评审。

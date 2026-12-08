@@ -41,3 +41,27 @@
 - https://www.jetbrains.com/help/idea/differences-viewer.html
 
 共享 Git 核心独立于宿主；共享视图通过每个面板独立的 `WorkbenchHost` 接受 transport、仓库与文件打开回调，不保存跨宿主的全局当前仓库。新增工具需落实真实扩展接口后再接入。
+
+
+## 2026-11-17：IDEA 三个原生区域的能力核对
+
+用户明确要求：左侧上方 Commit 工具窗口入口、左侧下方 Git/Log 工具窗口入口、主编辑区域的大 Diff。这里的“分离”是宿主布局层级，不是右侧内容标签内再摆两个面板。
+
+核对本机 Codex 26.1111.2228.0 的入口元数据解析及官方 OpenAI Extensions 规范：
+
+- `global` 可注册左侧主导航入口，打开全局 App。入口元数据有标题、图标及全局入口属性，没有左上/左下停靠位置或工具窗口标识。
+- `thread` 是会话内容标签；`file` 是文件查看器。两者不能注册 IDEA 式原生 Commit、Git 工具窗口。
+- `openai/files/open` 只接受绝对文件路径，没有中央编辑区、底部面板、并排布局或目标停靠区参数。
+- `inline` / `fullscreen` 是 App 显示模式，不是可控制整个桌面宿主布局的 dock API。
+- Codex 内置 `open_in_codex` 工具的 placement 只有 right / bottom，而且不是向普通 MCP 插件开放的任意工具窗口注册接口。
+
+因此，现有普通插件不能完整实现上述三个原生区域。可实现的替代范围是“左侧全局入口 + 全局 App 内部的 IDEA 三分区”，但必须明确取得用户对此范围的选择，不能把内嵌分区宣称为原生工具窗口。0.7 的发布和安装在该布局范围确认前保持未执行；已通过的 Git 核心测试不等于布局通过验收。
+
+官方依据：[Entrypoints](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#mcp-app-entrypoints)、[Display modes](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#display-modes)、[Opening local files](https://github.com/openai/mcp-extensions/blob/main/docs/spec.md#opening-local-files)。
+
+后续研究发现，客户端内部已有 `leftPanelSlot`、right/bottom 标签控制器和内容区放大机制。因此上述限制仅针对普通插件公开接口，不能扩展成“客户端层面无法实现”。源码核对见 [其他接入途径研究](codex-native-layout-research.md)。用户随后授权修改并安装；新增绑定本机版本的原生适配副本，入口、回退和待验收项见 [原生测试版](native-test.md)。普通插件发布包本身不包含宿主补丁。
+
+
+## 0.7.1：撤回原生三区域
+
+用户实机反馈不可用后，原生适配代码、安装副本及入口均已移除。插件仅注册 thread 入口，偏好 inline 显示；文件差异在同一插件内预览／放大，推送文件差异在推送弹窗内审阅。旧独立文件查看器保留读取兼容，但普通 UI 不再生成或打开其文件。

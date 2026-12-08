@@ -1,0 +1,946 @@
+// Git command semantics are ported by behavior from git4idea; see docs/desktop.md.
+use sha2::{Digest, Sha256};
+use std::{
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::mpsc,
+    thread,
+    time::{Duration, Instant},
+};
+
+pub type Result<T> = std::result::Result<T, String>;
+#[path = "conflict.rs"]
+pub mod conflict;
+#[path = "operations.rs"]
+mod operations;
+pub use operations::{Advanced, ResetMode, advanced, compare, setup};
+#[path = "file_history.rs"]
+mod file_history;
+#[path = "rebase.rs"]
+pub mod rebase;
+pub use file_history::{
+    Annotation, ConflictVersions, FileRevision, annotate, conflict_versions, file_history,
+};
+const OUTPUT_LIMIT: u64 = 8 * 1024 * 1024;
+
+fn output(root: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
+    output_with_input(root, args, None)
+}
+
+fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<(bool, Vec<u8>)> {
+    let mut command = Command::new("git");
+    command
+        .current_dir(root)
+        .args([
+            "--no-pager",
+            "--literal-pathspecs",
+            "-c",
+            "core.quotepath=false",
+            "-c",
+            "color.ui=false",
+        ])
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GIT_OPTIONAL_LOCKS", "0")
+        .stdin(if input.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    // Do not inherit repository-selection variables from a parent terminal.
+    for key in [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_COMMON_DIR",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_SEQUENCE_EDITOR",
+        "GIT_EDITOR",
+    ] {
+        command.env_remove(key);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command
+        .spawn()
+        .map_err(|e| format!("无法启动系统 Git：{e}"))?;
+    fn reader(stream: impl Read + Send + 'static) -> mpsc::Receiver<Result<Vec<u8>>> {
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let mut bytes = Vec::new();
+            let result = stream
+                .take(OUTPUT_LIMIT + 1)
+                .read_to_end(&mut bytes)
+                .map_err(|e| e.to_string())
+                .and_then(|_| {
+                    if bytes.len() as u64 > OUTPUT_LIMIT {
+                        Err("结果超过 8 MiB，请缩小查看范围。".into())
+                    } else {
+                        Ok(bytes)
+                    }
+                });
+            let _ = tx.send(result);
+        });
+        rx
+    }
+    let stdout = reader(child.stdout.take().unwrap());
+    let stderr = reader(child.stderr.take().unwrap());
+    let input_result = input.map(|bytes| {
+        let mut stdin = child.stdin.take().expect("piped Git stdin");
+        let bytes = bytes.to_vec();
+        let (tx, rx) = mpsc::channel();
+        thread::spawn(move || {
+            let _ = tx.send(stdin.write_all(&bytes).map_err(|e| e.to_string()));
+        });
+        rx
+    });
+    let started = Instant::now();
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(status)) => break status,
+            Ok(None) => {}
+            Err(error) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(error.to_string());
+            }
+        }
+        if started.elapsed() > Duration::from_secs(120) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Git 操作超时；可能已完成部分操作，请刷新检查。".into());
+        }
+        thread::sleep(Duration::from_millis(20));
+    };
+    let out = stdout
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|e| e.to_string())??;
+    let err = stderr
+        .recv_timeout(Duration::from_secs(2))
+        .map_err(|e| e.to_string())??;
+    if status.success() {
+        if let Some(result) = input_result {
+            result
+                .recv_timeout(Duration::from_secs(2))
+                .map_err(|e| e.to_string())??;
+        }
+    }
+    let result = if status.success() {
+        out
+    } else {
+        [err, out].concat()
+    };
+    Ok((status.success(), result))
+}
+
+pub fn run(root: &Path, args: &[&str]) -> Result<String> {
+    let (success, bytes) = output(root, args)?;
+    let text =
+        String::from_utf8(bytes).map_err(|_| "路径或 Git 输出不是 UTF-8，未执行后续操作。")?;
+    if success {
+        Ok(text)
+    } else {
+        Err(text.trim().to_owned())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Change {
+    pub path: String,
+    pub old: Option<String>,
+    pub index: char,
+    pub work: char,
+}
+impl Change {
+    pub fn conflict(&self) -> bool {
+        self.index == 'U'
+            || self.work == 'U'
+            || matches!((self.index, self.work), ('A', 'A') | ('D', 'D'))
+    }
+    pub fn staged(&self) -> bool {
+        !self.conflict() && self.index != ' ' && self.index != '?'
+    }
+    pub fn unstaged(&self) -> bool {
+        !self.conflict() && self.work != ' '
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Snapshot {
+    pub root: PathBuf,
+    pub branch: String,
+    pub head: String,
+    pub upstream: String,
+    pub version: String,
+    pub references_version: String,
+    pub changes: Vec<Change>,
+    pub branches: Vec<String>,
+    pub local_branches: Vec<String>,
+    pub remotes: Vec<String>,
+    pub stashes: Vec<(String, String, String)>,
+    pub operation: bool,
+}
+
+pub fn open(directory: &Path) -> Result<Snapshot> {
+    let root = run(directory, &["rev-parse", "--show-toplevel"])?;
+    snapshot(Path::new(root.trim()))
+}
+
+pub fn snapshot(root: &Path) -> Result<Snapshot> {
+    let raw = run(
+        root,
+        &[
+            "status",
+            "--porcelain=v1",
+            "-z",
+            "--untracked-files=all",
+            "--ignore-submodules=none",
+        ],
+    )?;
+    let mut entries = raw.split('\0').filter(|s| !s.is_empty());
+    let mut changes = Vec::new();
+    while let Some(record) = entries.next() {
+        if record.len() < 4 {
+            return Err("Git 状态格式不完整。".into());
+        }
+        let index = record.as_bytes()[0] as char;
+        let work = record.as_bytes()[1] as char;
+        let old = if index == 'R' || work == 'R' || index == 'C' || work == 'C' {
+            entries.next().map(str::to_owned)
+        } else {
+            None
+        };
+        changes.push(Change {
+            path: record[3..].to_owned(),
+            old,
+            index,
+            work,
+        });
+    }
+    let head = run(root, &["rev-parse", "--verify", "HEAD"])
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let branch = run(root, &["symbolic-ref", "--short", "HEAD"])
+        .unwrap_or_else(|_| "(detached HEAD)".into())
+        .trim()
+        .to_owned();
+    let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
+        .unwrap_or_default()
+        .trim()
+        .to_owned();
+    let refs = run(
+        root,
+        &[
+            "for-each-ref",
+            "--format=%(refname)%09%(objectname)",
+            "refs/heads",
+            "refs/remotes",
+        ],
+    )?;
+    let stash = run(root, &["stash", "list", "--format=%gd%x09%H%x09%gs"])?;
+    let git_dir = run(root, &["rev-parse", "--absolute-git-dir"])?;
+    let operation = [
+        "MERGE_HEAD",
+        "CHERRY_PICK_HEAD",
+        "REVERT_HEAD",
+        "rebase-merge",
+        "rebase-apply",
+        "sequencer",
+    ]
+    .iter()
+    .any(|p| Path::new(git_dir.trim()).join(p).exists());
+    let mut hash = Sha256::new();
+    for item in [&raw, &head, &branch, &refs, &stash] {
+        hash.update(item.as_bytes());
+        hash.update([0]);
+    }
+    // Hash the index and changed files as streams. Generating binary patches here
+    // would allocate in proportion to repository changes and reject large binaries.
+    let index = run(root, &["rev-parse", "--git-path", "index"])?;
+    let index = root.join(index.trim());
+    if index.is_file() {
+        hash_file(&index, &mut hash)?;
+    }
+    for change in &changes {
+        hash.update(change.path.as_bytes());
+        let file = checked_path(root, &change.path)?;
+        let metadata = match fs::symlink_metadata(&file) {
+            Ok(value) => value,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                hash.update(b"missing");
+                continue;
+            }
+            Err(e) => return Err(e.to_string()),
+        };
+        if metadata.file_type().is_symlink() {
+            hash.update(
+                fs::read_link(&file)
+                    .map_err(|e| e.to_string())?
+                    .as_os_str()
+                    .as_encoded_bytes(),
+            );
+            continue;
+        }
+        if metadata.is_file() {
+            hash_file(&file, &mut hash)?;
+        }
+    }
+    Ok(Snapshot {
+        root: root.to_owned(),
+        branch,
+        head,
+        upstream,
+        operation,
+        version: format!("{:x}", hash.finalize()),
+        references_version: format!("{:x}", Sha256::digest(refs.as_bytes())),
+        changes,
+        branches: refs
+            .lines()
+            .filter_map(|s| {
+                s.split_once('\t').and_then(|(name, _)| {
+                    name.strip_prefix("refs/heads/")
+                        .or_else(|| name.strip_prefix("refs/remotes/"))
+                        .map(str::to_owned)
+                })
+            })
+            .collect(),
+        local_branches: refs
+            .lines()
+            .filter_map(|s| {
+                s.split_once('\t')
+                    .and_then(|(name, _)| name.strip_prefix("refs/heads/").map(str::to_owned))
+            })
+            .collect(),
+        remotes: run(root, &["remote"])?.lines().map(str::to_owned).collect(),
+        stashes: stash
+            .lines()
+            .filter_map(|s| {
+                let parts: Vec<_> = s.splitn(3, '\t').collect();
+                (parts.len() == 3).then(|| (parts[0].into(), parts[1].into(), parts[2].into()))
+            })
+            .collect(),
+    })
+}
+
+fn hash_file(file: &Path, hash: &mut Sha256) -> Result<()> {
+    let mut reader = fs::File::open(file).map_err(|e| e.to_string())?;
+    let mut buffer = [0u8; 65536];
+    loop {
+        let size = reader.read(&mut buffer).map_err(|e| e.to_string())?;
+        if size == 0 {
+            break;
+        }
+        hash.update(&buffer[..size]);
+    }
+    Ok(())
+}
+
+pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
+    if relative.is_empty()
+        || relative.contains(['\0', ':'])
+        || relative.starts_with(['/', '\\'])
+        || relative
+            .split(['/', '\\'])
+            .any(|c| c == "." || c.trim_end() == ".." || c.eq_ignore_ascii_case(".git"))
+    {
+        return Err("路径必须位于当前仓库内。".into());
+    }
+    let canonical = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    let target = root.join(relative);
+    let mut parent = target.parent();
+    while let Some(directory) = parent {
+        if directory.exists() {
+            if !fs::canonicalize(directory)
+                .map_err(|e| e.to_string())?
+                .starts_with(&canonical)
+            {
+                return Err("目录链接指向仓库外。".into());
+            }
+            break;
+        }
+        parent = directory.parent();
+    }
+    Ok(target)
+}
+
+pub fn reveal(root: &Path, relative: &str) -> Result<()> {
+    let target = checked_path(root, relative)?;
+    let mut existing = target.as_path();
+    while !existing.exists() {
+        existing = existing.parent().ok_or("路径已不存在。")?;
+    }
+    #[cfg(windows)]
+    {
+        let explorer =
+            PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录。")?)
+                .join("explorer.exe");
+        let mut command = Command::new(explorer);
+        if existing == target {
+            command.arg("/select,");
+        }
+        command.arg(existing).spawn().map_err(|e| e.to_string())?;
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        Err("当前发行版仅支持 Windows 文件定位。".into())
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct Commit {
+    pub hash: String,
+    pub parents: String,
+    pub subject: String,
+    pub author: String,
+    pub date: String,
+    pub refs: String,
+}
+pub fn history(root: &Path, reference: &str, skip: usize) -> Result<Vec<Commit>> {
+    history_filtered(root, reference, skip, &HistoryFilter::default())
+}
+#[derive(Clone, Debug, Default)]
+pub struct HistoryFilter {
+    pub text: String,
+    pub author: String,
+    pub after: String,
+    pub before: String,
+    pub file: String,
+}
+pub fn history_filtered(
+    root: &Path,
+    reference: &str,
+    skip: usize,
+    filter: &HistoryFilter,
+) -> Result<Vec<Commit>> {
+    if reference.starts_with('-') && reference != "--all" {
+        return Err("日志引用无效。".into());
+    }
+    if !filter.file.is_empty() {
+        checked_path(root, &filter.file)?;
+    }
+    let skip = format!("--skip={skip}");
+    let mut args: Vec<String> = [
+        "log",
+        "--topo-order",
+        "-100",
+        &skip,
+        "--date=short",
+        "--format=%H%x00%P%x00%s%x00%an%x00%ad%x00%D",
+    ]
+    .into_iter()
+    .map(str::to_owned)
+    .collect();
+    if !filter.text.is_empty() {
+        args.extend(["--fixed-strings".into(), format!("--grep={}", filter.text)]);
+    }
+    if !filter.author.is_empty() {
+        args.push(format!("--author={}", filter.author));
+    }
+    if !filter.after.is_empty() {
+        args.push(format!("--since={}", filter.after));
+    }
+    if !filter.before.is_empty() {
+        args.push(format!("--until={}", filter.before));
+    }
+    args.extend([reference.into(), "--".into()]);
+    if !filter.file.is_empty() {
+        args.push(filter.file.clone());
+    }
+    let text = run(root, &args.iter().map(String::as_str).collect::<Vec<_>>())?;
+    Ok(text
+        .lines()
+        .filter_map(|line| {
+            let fields: Vec<_> = line.split('\0').collect();
+            (fields.len() == 6).then(|| Commit {
+                hash: fields[0].into(),
+                parents: fields[1].into(),
+                subject: fields[2].into(),
+                author: fields[3].into(),
+                date: fields[4].into(),
+                refs: fields[5].into(),
+            })
+        })
+        .collect())
+}
+
+pub fn commit_files(root: &Path, commit: &str) -> Result<Vec<String>> {
+    oid(commit)?;
+    Ok(run(
+        root,
+        &[
+            "diff-tree",
+            "-m",
+            "--first-parent",
+            "--root",
+            "--no-commit-id",
+            "--name-only",
+            "-r",
+            "-z",
+            commit,
+            "--",
+        ],
+    )?
+    .split('\0')
+    .filter(|s| !s.is_empty())
+    .map(str::to_owned)
+    .collect())
+}
+fn oid(value: &str) -> Result<()> {
+    if (value.len() == 40 || value.len() == 64) && value.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(())
+    } else {
+        Err("提交标识无效。".into())
+    }
+}
+
+pub fn diff(root: &Path, file: &str, staged: bool, commit: Option<&str>) -> Result<String> {
+    let target = checked_path(root, file)?;
+    if let Some(commit) = commit {
+        oid(commit)?;
+        return run(
+            root,
+            &[
+                "show",
+                "--diff-merges=first-parent",
+                "--format=",
+                "--no-ext-diff",
+                "--no-textconv",
+                "--no-renames",
+                "--unified=12",
+                commit,
+                "--",
+                file,
+            ],
+        );
+    }
+    let mut args = vec![
+        "diff",
+        "--no-ext-diff",
+        "--no-textconv",
+        "--no-renames",
+        "--unified=12",
+    ];
+    if staged {
+        args.push("--cached");
+    }
+    args.extend(["--", file]);
+    let patch = run(root, &args)?;
+    if !patch.is_empty() || staged || !target.is_file() {
+        return Ok(patch);
+    }
+    if run(root, &["ls-files", "--error-unmatch", "--", file]).is_ok() {
+        return Ok(String::new());
+    }
+    let metadata = fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
+    if metadata.file_type().is_symlink() {
+        return Ok("符号链接；请按整文件暂存。".into());
+    }
+    if metadata.len() > 2 * 1024 * 1024 {
+        return Ok("文件超过 2 MiB；已禁用文本预览，可按整文件暂存。".into());
+    }
+    let bytes = fs::read(target).map_err(|e| e.to_string())?;
+    if bytes.contains(&0) {
+        return Ok("Binary file — 二进制文件".into());
+    }
+    let text = String::from_utf8(bytes).map_err(|_| "非 UTF-8 文本，请使用外部编辑器查看。")?;
+    Ok(format!(
+        "@@ -0,0 +1,{} @@\n{}",
+        text.lines().count(),
+        text.lines().map(|s| format!("+{s}\n")).collect::<String>()
+    ))
+}
+
+#[derive(Clone, Debug)]
+pub struct PushPreview {
+    pub branch: String,
+    pub head: String,
+    pub remote: String,
+    pub target: String,
+    pub url: String,
+    pub commits: Vec<Commit>,
+}
+fn valid_branch(root: &Path, branch: &str) -> Result<()> {
+    if branch.starts_with('-') || branch.contains("@{") {
+        return Err("分支名称无效。".into());
+    }
+    run(root, &["check-ref-format", &format!("refs/heads/{branch}")]).map(|_| ())
+}
+pub fn push_preview(root: &Path, remote: &str, target: &str) -> Result<PushPreview> {
+    valid_branch(root, target)?;
+    if !run(root, &["remote"])?.lines().any(|r| r == remote) {
+        return Err("请选择已配置的远端。".into());
+    }
+    let urls = run(root, &["remote", "get-url", "--push", "--all", remote])?;
+    if urls.lines().count() != 1 {
+        return Err("远端有多个推送地址，请先整理配置。".into());
+    }
+    let branch = run(root, &["symbolic-ref", "--short", "HEAD"])?
+        .trim()
+        .to_owned();
+    let head = run(root, &["rev-parse", "HEAD"])?.trim().to_owned();
+    let tracking = format!("refs/remotes/{remote}/{target}");
+    let reference = if run(root, &["rev-parse", "--verify", &tracking]).is_ok() {
+        format!("{tracking}..{head}")
+    } else {
+        head.clone()
+    };
+    Ok(PushPreview {
+        branch,
+        head,
+        remote: remote.into(),
+        target: target.into(),
+        url: urls.trim().into(),
+        commits: history(root, &reference, 0)?,
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct Worktree {
+    pub path: PathBuf,
+    pub branch: String,
+    pub locked: bool,
+    pub prunable: bool,
+    pub detached: bool,
+}
+pub fn worktrees(root: &Path) -> Result<Vec<Worktree>> {
+    let text = run(root, &["worktree", "list", "--porcelain", "-z"])?;
+    let mut result: Vec<Worktree> = Vec::new();
+    for line in text.split('\0') {
+        if let Some(path) = line.strip_prefix("worktree ") {
+            result.push(Worktree {
+                path: PathBuf::from(path),
+                branch: String::new(),
+                locked: false,
+                prunable: false,
+                detached: false,
+            });
+        } else if let Some(item) = result.last_mut() {
+            if let Some(branch) = line.strip_prefix("branch refs/heads/") {
+                item.branch = branch.into();
+            }
+            if line.starts_with("locked") {
+                item.locked = true;
+            }
+            if line.starts_with("prunable") {
+                item.prunable = true;
+            }
+            if line == "detached" || line == "bare" {
+                item.detached = true;
+            }
+        }
+    }
+    Ok(result)
+}
+
+#[derive(Clone, Debug)]
+pub enum Action {
+    Advanced(Advanced),
+    Stage {
+        files: Vec<String>,
+        unstage: bool,
+    },
+    Commit(String),
+    Branch {
+        name: String,
+        create: bool,
+    },
+    Fetch(String),
+    Pull,
+    Push {
+        preview: PushPreview,
+        upstream: bool,
+    },
+    StashSave(String),
+    StashApply(String),
+    StashDrop {
+        reference: String,
+        hash: String,
+    },
+    WorktreeAdd {
+        path: PathBuf,
+        branch: String,
+        create: bool,
+    },
+    WorktreeRemove(PathBuf),
+}
+
+pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
+    let state = snapshot(root)?;
+    if state.version != version {
+        return Err("仓库已被其他操作修改，请刷新并重新确认。".into());
+    }
+    let recovery = matches!(
+        action,
+        Action::Stage { .. }
+            | Action::Advanced(
+                Advanced::Continue
+                    | Advanced::Abort
+                    | Advanced::Skip
+                    | Advanced::Resolve { .. }
+                    | Advanced::ResolveChunks { .. }
+            )
+    );
+    if (state.operation || state.changes.iter().any(Change::conflict)) && !recovery {
+        return Err("仓库存在冲突或未完成的 Git 操作，请先解决冲突，再继续或中止当前操作。".into());
+    }
+    match action {
+        Action::Advanced(operation) => advanced(root, &state, operation)?,
+        Action::Stage { files, unstage } => {
+            if files.is_empty() {
+                return Err("未选择文件。".into());
+            }
+            let mut paths = Vec::new();
+            for file in files {
+                checked_path(root, file)?;
+                let change = state
+                    .changes
+                    .iter()
+                    .find(|c| &c.path == file)
+                    .ok_or("文件已不在改动列表中。")?;
+                if !unstage && change.conflict() {
+                    if let Ok(text) = conflict::working_text(root, file) {
+                        if conflict::parse(&text).map_or(true, |parts| {
+                            parts
+                                .iter()
+                                .any(|part| matches!(part, conflict::Part::Conflict { .. }))
+                        }) {
+                            return Err(format!("{file} 仍有冲突标记，请先解决冲突再标记已解决。"));
+                        }
+                    }
+                }
+                paths.push(file.as_str());
+                if let Some(old) = &change.old {
+                    checked_path(root, old)?;
+                    paths.push(old);
+                }
+            }
+            let mut args = if *unstage {
+                if state.head.is_empty() {
+                    vec!["rm", "--cached", "--ignore-unmatch"]
+                } else {
+                    vec!["reset", "-q", "HEAD"]
+                }
+            } else {
+                vec!["add", "-A"]
+            };
+            args.extend(["--pathspec-from-file=-", "--pathspec-file-nul"]);
+            let input: Vec<u8> = paths
+                .iter()
+                .flat_map(|p| p.as_bytes().iter().copied().chain(Some(0)))
+                .collect();
+            let (success, error) = output_with_input(root, &args, Some(&input))?;
+            if !success {
+                return Err(String::from_utf8_lossy(&error).into());
+            }
+        }
+        Action::Commit(message) => {
+            if message.trim().is_empty() || !state.changes.iter().any(Change::staged) {
+                return Err("请暂存改动并填写提交说明。".into());
+            }
+            run(root, &["commit", "-m", message])?;
+        }
+        Action::Branch { name, create } => {
+            valid_branch(root, name)?;
+            if *create {
+                run(
+                    root,
+                    &[
+                        "checkout",
+                        "--no-overwrite-ignore",
+                        "--no-recurse-submodules",
+                        "-b",
+                        name,
+                    ],
+                )?;
+            } else {
+                run(
+                    root,
+                    &["show-ref", "--verify", &format!("refs/heads/{name}")],
+                )?;
+                run(
+                    root,
+                    &[
+                        "checkout",
+                        "--no-guess",
+                        "--no-overwrite-ignore",
+                        "--no-recurse-submodules",
+                        name,
+                        "--",
+                    ],
+                )?;
+            }
+        }
+        Action::Fetch(remote) => {
+            if !state.remotes.contains(remote) {
+                return Err("远端不存在。".into());
+            }
+            run(
+                root,
+                &[
+                    "fetch",
+                    "--no-recurse-submodules",
+                    "--no-prune-tags",
+                    "--",
+                    remote,
+                ],
+            )?;
+        }
+        Action::Pull => {
+            operations::pull(root, &state, "ff-only")?;
+        }
+        Action::Push { preview, upstream } => {
+            let fresh = push_preview(root, &preview.remote, &preview.target)?;
+            if fresh.head != preview.head
+                || fresh.branch != preview.branch
+                || fresh.url != preview.url
+            {
+                return Err("推送源或目标已变化，请重新审阅。".into());
+            }
+            let mirror = format!("remote.{}.mirror=false", preview.remote);
+            let refspec = format!("{}:refs/heads/{}", preview.head, preview.target);
+            run(
+                root,
+                &[
+                    "-c",
+                    &mirror,
+                    "-c",
+                    "push.followTags=false",
+                    "push",
+                    "--porcelain",
+                    "--no-force",
+                    "--no-follow-tags",
+                    "--recurse-submodules=no",
+                    "--",
+                    &preview.remote,
+                    &refspec,
+                ],
+            )?;
+            if *upstream {
+                run(
+                    root,
+                    &[
+                        "config",
+                        &format!("branch.{}.remote", preview.branch),
+                        &preview.remote,
+                    ],
+                )
+                .map_err(|e| format!("推送已成功，但上游设置失败：{e}"))?;
+                run(
+                    root,
+                    &[
+                        "config",
+                        &format!("branch.{}.merge", preview.branch),
+                        &format!("refs/heads/{}", preview.target),
+                    ],
+                )
+                .map_err(|e| format!("推送已成功，但上游设置未完成：{e}"))?;
+            }
+        }
+        Action::StashSave(message) => {
+            run(
+                root,
+                &["stash", "push", "--include-untracked", "-m", message],
+            )?;
+        }
+        Action::StashApply(hash) => {
+            oid(hash)?;
+            if !state.changes.is_empty() {
+                return Err("请先提交或保存当前改动。".into());
+            }
+            operations::protect_stash(root, hash)?;
+            run(root, &["stash", "apply", hash])?;
+        }
+        Action::StashDrop { reference, hash } => {
+            if !state
+                .stashes
+                .iter()
+                .any(|(r, h, _)| r == reference && h == hash)
+            {
+                return Err("Stash 已变化。".into());
+            }
+            run(root, &["stash", "drop", reference])?;
+        }
+        Action::WorktreeAdd {
+            path,
+            branch,
+            create,
+        } => {
+            valid_branch(root, branch)?;
+            if !path.is_absolute() || path.exists() || !path.parent().is_some_and(Path::is_dir) {
+                return Err("请选择已有父目录下的新绝对路径。".into());
+            }
+            let destination = path.to_str().ok_or("路径编码无效。")?;
+            if *create {
+                run(
+                    root,
+                    &["worktree", "add", "-b", branch, "--", destination, "HEAD"],
+                )?;
+            } else {
+                run(
+                    root,
+                    &["show-ref", "--verify", &format!("refs/heads/{branch}")],
+                )?;
+                run(root, &["worktree", "add", "--", destination, branch])?;
+            }
+        }
+        Action::WorktreeRemove(path) => {
+            let trees = worktrees(root)?;
+            let index = trees
+                .iter()
+                .position(|t| &t.path == path)
+                .ok_or("Worktree 已不在登记列表。")?;
+            let item = &trees[index];
+            if index == 0 || path == root || item.locked || item.prunable || item.detached {
+                return Err("不能移除主目录、当前目录或受保护的 Worktree。".into());
+            }
+            if fs::symlink_metadata(path)
+                .map_err(|e| e.to_string())?
+                .file_type()
+                .is_symlink()
+            {
+                return Err("不能移除目录链接。".into());
+            }
+            let other = snapshot(path)?;
+            if other.operation
+                || !other.changes.is_empty()
+                || !run(
+                    path,
+                    &[
+                        "ls-files",
+                        "--others",
+                        "--ignored",
+                        "--exclude-standard",
+                        "-z",
+                    ],
+                )?
+                .is_empty()
+            {
+                return Err("Worktree 中仍有改动、忽略文件或未完成操作。".into());
+            }
+            run(
+                root,
+                &[
+                    "worktree",
+                    "remove",
+                    "--",
+                    path.to_str().ok_or("路径编码无效。")?,
+                ],
+            )?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[path = "git_tests.rs"]
+mod tests;

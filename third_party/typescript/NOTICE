@@ -1,0 +1,13 @@
+TypeScript and TypeScriptReact syntax definitions
+
+Original project: Microsoft/TypeScript-Sublime-Plugin
+Revision: ba45efd058df5111837e30fb9598cfc8cbd51095
+https://github.com/Microsoft/TypeScript-Sublime-Plugin/tree/ba45efd058df5111837e30fb9598cfc8cbd51095
+License: Apache-2.0 (included in LICENSE).
+
+Converted Sublime syntax files distributed by sharkdp/bat v0.27.0:
+Revision: a1a7917e6bdceb8ba0563254b339935df914c9db
+https://github.com/sharkdp/bat/tree/a1a7917e6bdceb8ba0563254b339935df914c9db/assets/syntaxes/02_Extra
+Files: TypeScript.sublime-syntax, TypsecriptReact.sublime-syntax
+The upstream filename spelling is preserved. No grammar changes were made.
+Git Workbench compiles these resources into its syntax pack during the build.
