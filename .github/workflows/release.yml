@@ -47,8 +47,16 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $package = Get-ChildItem release/GitWorkbench.Desktop.*.nupkg | Select-Object -First 1
-          & ./.runtime/nuget-6.13.2.exe push $package.FullName -Source 'https://nuget.pkg.github.com/roolefight/index.json' -ApiKey $env:GH_TOKEN -NonInteractive
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $config = Join-Path $env:RUNNER_TEMP 'git-workbench-nuget.config'
+          '<configuration><packageSources><clear/><add key="gitworkbench" value="https://nuget.pkg.github.com/roolefight/index.json"/></packageSources></configuration>' | Set-Content -LiteralPath $config -Encoding utf8
+          $env:NuGetPackageSourceCredentials_gitworkbench = "Username=roolefight;Password=$env:GH_TOKEN;ValidAuthenticationTypes=Basic"
+          try {
+            & ./.runtime/nuget-6.13.2.exe push $package.FullName -ConfigFile $config -Source gitworkbench -ApiKey $env:GH_TOKEN -NonInteractive
+            if ($LASTEXITCODE -ne 0) { throw 'GitHub Packages upload failed.' }
+          } finally {
+            Remove-Item -LiteralPath Env:NuGetPackageSourceCredentials_gitworkbench
+            Remove-Item -LiteralPath $config
+          }
       - name: Publish preview release
         shell: pwsh
         env:

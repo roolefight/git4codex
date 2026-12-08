@@ -12,6 +12,8 @@
 
 工作流使用仓库 `GITHUB_TOKEN`，仅发布作业有 `contents:write`、`packages:write`。不在源码保存个人令牌。新建的 GitHub Package 可能默认私有，维护者需要在包设置中确认可见性。
 
+NuGet 的服务索引读取和包上传都需要认证。工作流通过命名源及 `NuGetPackageSourceCredentials_gitworkbench` 临时环境变量为索引请求提供凭据，再传入上传 API key；临时配置文件只包含源地址，不写入令牌。仅使用上传 API key 会导致索引请求返回 401。
+
 如果仅发布流程需要修复，可在默认分支提交工作流修复，再用 `workflow_dispatch` 指定原有版本标签。工作流仍检出该标签构建，避免重写已公开的版本。应用源码有变更时必须使用新版本。
 
 ## 分发格式
