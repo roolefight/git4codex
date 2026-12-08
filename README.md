@@ -33,6 +33,7 @@ cargo test --locked
 cargo build --release --locked
 .\scripts\desktop-rebase-smoke.ps1
 .\scripts\desktop-smoke.ps1
+cargo fetch --locked
 .\scripts\package-desktop.ps1
 ```
 

@@ -6,11 +6,13 @@
 
 1. 更新 `Cargo.toml` 和 `Cargo.lock` 的版本，维护 `docs/desktop-parity.md` 和版本说明。
 2. 运行 `cargo test --locked`、`cargo build --release --locked`、`scripts/desktop-rebase-smoke.ps1`、`scripts/desktop-smoke.ps1`。
-3. 运行 `scripts/package-desktop.ps1`，检查 ZIP、NuGet 包、SHA-256 与许可证。程序必须新于源代码。
+3. 运行 `cargo fetch --locked` 备齐许可证收集所需的依赖源码，再运行 `scripts/package-desktop.ps1`，检查 ZIP、NuGet 包、SHA-256 与许可证。程序必须新于源代码。只编译 Windows 目标不会下载锁文件中的其他平台依赖，干净机器不能直接执行离线元数据查询。
 4. 验证便携运行及当前用户安装。创建并推送与 Cargo 版本一致的 `v版本号` 标签后，`Release native Windows app` 工作流再次测试、构建并发布预览版。
 5. 核对 Actions、Release 下载与 Packages 版本。已发布版本不覆盖；修复需要递增版本。
 
 工作流使用仓库 `GITHUB_TOKEN`，仅发布作业有 `contents:write`、`packages:write`。不在源码保存个人令牌。新建的 GitHub Package 可能默认私有，维护者需要在包设置中确认可见性。
+
+如果仅发布流程需要修复，可在默认分支提交工作流修复，再用 `workflow_dispatch` 指定原有版本标签。工作流仍检出该标签构建，避免重写已公开的版本。应用源码有变更时必须使用新版本。
 
 ## 分发格式
 
