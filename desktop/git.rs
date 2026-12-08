@@ -612,6 +612,14 @@ pub struct Worktree {
     pub prunable: bool,
     pub detached: bool,
 }
+fn same_directory(left: &Path, right: &Path) -> bool {
+    // Git and Windows may report the same directory using short names or an
+    // extended-length prefix. Failed resolution must never match a deletion.
+    fs::canonicalize(left)
+        .ok()
+        .zip(fs::canonicalize(right).ok())
+        .is_some_and(|(left, right)| left == right)
+}
 pub fn worktrees(root: &Path) -> Result<Vec<Worktree>> {
     let text = run(root, &["worktree", "list", "--porcelain", "-z"])?;
     let mut result: Vec<Worktree> = Vec::new();
@@ -897,10 +905,15 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
             let trees = worktrees(root)?;
             let index = trees
                 .iter()
-                .position(|t| &t.path == path)
+                .position(|t| same_directory(&t.path, path))
                 .ok_or("Worktree 已不在登记列表。")?;
             let item = &trees[index];
-            if index == 0 || path == root || item.locked || item.prunable || item.detached {
+            if index == 0
+                || same_directory(path, root)
+                || item.locked
+                || item.prunable
+                || item.detached
+            {
                 return Err("不能移除主目录、当前目录或受保护的 Worktree。".into());
             }
             if fs::symlink_metadata(path)
@@ -933,7 +946,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                     "worktree",
                     "remove",
                     "--",
-                    path.to_str().ok_or("路径编码无效。")?,
+                    item.path.to_str().ok_or("路径编码无效。")?,
                 ],
             )?;
         }

@@ -876,6 +876,108 @@ fn checkout_preserves_ignored_files_and_pull_rejects_dirty_state() {
     assert!(mutate(root, &snapshot(root).unwrap().version, &Action::Pull).is_err());
 }
 #[test]
+fn worktree_directory_aliases_preserve_current_and_locked_trees() {
+    let repo = repository();
+    let root = repo.path();
+    commit(root, "base.txt", "base\n");
+    let container = tempfile::tempdir().unwrap();
+    let linked = container.path().join("linked space");
+    mutate(
+        root,
+        &snapshot(root).unwrap().version,
+        &Action::WorktreeAdd {
+            path: linked.clone(),
+            branch: "linked".into(),
+            create: true,
+        },
+    )
+    .unwrap();
+    let alias = fs::canonicalize(&linked).unwrap();
+    // On Windows canonicalize adds a verbatim prefix and expands short names,
+    // while Git's registration uses a normal path with forward slashes.
+    assert!(same_directory(&alias, &linked));
+    assert!(!same_directory(&container.path().join("missing"), &linked));
+    assert!(
+        mutate(
+            root,
+            &snapshot(root).unwrap().version,
+            &Action::WorktreeRemove(fs::canonicalize(root).unwrap()),
+        )
+        .unwrap_err()
+        .contains("受保护")
+    );
+    perform(
+        root,
+        Advanced::WorktreeLock {
+            path: alias.clone(),
+            lock: true,
+        },
+    )
+    .unwrap();
+    assert!(worktrees(root).unwrap()[1].locked);
+    assert!(
+        mutate(
+            root,
+            &snapshot(root).unwrap().version,
+            &Action::WorktreeRemove(alias.clone()),
+        )
+        .unwrap_err()
+        .contains("受保护")
+    );
+    perform(
+        root,
+        Advanced::WorktreeLock {
+            path: alias.clone(),
+            lock: false,
+        },
+    )
+    .unwrap();
+    assert!(
+        mutate(
+            &linked,
+            &snapshot(&linked).unwrap().version,
+            &Action::WorktreeRemove(alias.clone()),
+        )
+        .unwrap_err()
+        .contains("受保护")
+    );
+    let moved = container.path().join("moved space");
+    assert!(
+        perform(
+            &linked,
+            Advanced::WorktreeMove {
+                from: alias.clone(),
+                to: moved.clone()
+            }
+        )
+        .unwrap_err()
+        .contains("当前工作树")
+    );
+    perform(
+        root,
+        Advanced::WorktreeMove {
+            from: alias,
+            to: moved.clone(),
+        },
+    )
+    .unwrap();
+    assert!(!linked.exists());
+    assert_eq!(
+        fs::read_to_string(moved.join("base.txt")).unwrap(),
+        "base\n"
+    );
+    mutate(
+        root,
+        &snapshot(root).unwrap().version,
+        &Action::WorktreeRemove(fs::canonicalize(&moved).unwrap()),
+    )
+    .unwrap();
+    assert!(!moved.exists());
+    assert!(root.join("base.txt").exists());
+    assert!(run(root, &["show-ref", "--verify", "refs/heads/linked"]).is_ok());
+}
+
+#[test]
 fn stash_apply_retains_entry_and_worktree_removal_preserves_ignored_files() {
     let repo = repository();
     let root = repo.path();

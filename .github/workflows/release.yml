@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Existing Cargo version tag, for example v0.8.0
+        description: Existing Cargo version tag, for example v0.8.1
         required: true
         type: string
 permissions:
@@ -53,5 +53,6 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           $assets = @(Get-ChildItem release -File | Where-Object { $_.Name -match '\.(zip|nupkg|sha256)$' } | ForEach-Object FullName)
-          gh release create $env:RELEASE_TAG @assets --verify-tag --prerelease --title "Git Workbench $env:RELEASE_TAG — Windows native preview" --notes-file docs/desktop-parity.md
+          $notes = "docs/releases/$($env:RELEASE_TAG).md"
+          gh release create $env:RELEASE_TAG @assets --verify-tag --prerelease --title "Git Workbench $env:RELEASE_TAG — Windows native preview" --notes-file $notes
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }

@@ -496,12 +496,16 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 return Err("目标必须为父目录存在的新绝对路径。".into());
             }
             let trees = worktrees(root)?;
-            if !trees
+            let tree = trees
                 .iter()
                 .skip(1)
-                .any(|t| &t.path == from && !t.locked && !t.prunable)
-                || fs::canonicalize(from).map_err(|e| e.to_string())?
-                    == fs::canonicalize(root).map_err(|e| e.to_string())?
+                .find(|t| same_directory(&t.path, from) && !t.locked && !t.prunable)
+                .ok_or("不能移动主工作树、已锁定或失效的工作树。")?;
+            if same_directory(from, root)
+                || fs::symlink_metadata(from)
+                    .map_err(|e| e.to_string())?
+                    .file_type()
+                    .is_symlink()
             {
                 return Err("不能移动主工作树、当前工作树、已锁定或失效的工作树。".into());
             }
@@ -511,7 +515,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                     "worktree",
                     "move",
                     "--",
-                    from.to_str().ok_or("路径编码无效。")?,
+                    tree.path.to_str().ok_or("路径编码无效。")?,
                     to.to_str().ok_or("路径编码无效。")?,
                 ],
             )?;
@@ -909,16 +913,18 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::WorktreeLock { path, lock } => {
             let trees = worktrees(root)?;
-            if !trees.iter().skip(1).any(|t| &t.path == path) {
-                return Err("请选择登记的关联 Worktree。".into());
-            }
+            let tree = trees
+                .iter()
+                .skip(1)
+                .find(|t| &t.path == path || same_directory(&t.path, path))
+                .ok_or("请选择登记的关联 Worktree。")?;
             run(
                 root,
                 &[
                     "worktree",
                     if *lock { "lock" } else { "unlock" },
                     "--",
-                    path.to_str().ok_or("路径编码无效。")?,
+                    tree.path.to_str().ok_or("路径编码无效。")?,
                 ],
             )?;
         }
