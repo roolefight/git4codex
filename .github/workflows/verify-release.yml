@@ -1,0 +1,55 @@
+name: Verify published native release
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published version tag, for example v0.8.1
+        required: true
+        type: string
+permissions:
+  contents: read
+  packages: read
+jobs:
+  verify:
+    runs-on: windows-latest
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      RELEASE_TAG: ${{ inputs.tag }}
+    steps:
+      - name: Verify downloads, checksums and package version
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:RELEASE_TAG -notmatch '^v\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$') { throw 'Invalid version tag.' }
+          $version = $env:RELEASE_TAG.Substring(1)
+          $releaseText = gh api "repos/$env:GITHUB_REPOSITORY/releases/tags/$env:RELEASE_TAG"
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read published release.' }
+          $release = $releaseText | ConvertFrom-Json
+          if ($release.draft -or $release.tag_name -ne $env:RELEASE_TAG) { throw 'Unexpected release metadata.' }
+          $archives = @("git-workbench-windows-x64-$version.zip", "GitWorkbench.Desktop.$version.nupkg")
+          $expectedNames = @($archives) + @($archives | ForEach-Object { $_ + '.sha256' })
+          if ($release.assets.Count -ne $expectedNames.Count) { throw 'Unexpected release asset count.' }
+          foreach ($asset in $release.assets) {
+            if ($asset.name -notin $expectedNames) { throw 'Unexpected release asset name.' }
+            $path = Join-Path $env:RUNNER_TEMP $asset.name
+            Invoke-WebRequest -Uri $asset.browser_download_url -OutFile $path -TimeoutSec 60
+            $hash = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+            if ($asset.digest -ne "sha256:$hash") { throw "GitHub asset digest mismatch: $($asset.name)" }
+          }
+          foreach ($name in $archives) {
+            $path = Join-Path $env:RUNNER_TEMP $name
+            $expected = (Get-Content -LiteralPath ($path + '.sha256') -Raw).Split(' ')[0]
+            if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "SHA-256 mismatch: $name" }
+            Write-Output "Verified download and SHA-256: $name"
+          }
+          $packageText = gh api users/roolefight/packages/nuget/GitWorkbench.Desktop
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read GitHub Package.' }
+          $package = $packageText | ConvertFrom-Json
+          if ($package.repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Package is not linked to this repository.' }
+          $versionsText = gh api 'users/roolefight/packages/nuget/GitWorkbench.Desktop/versions?per_page=100'
+          if ($LASTEXITCODE -ne 0) { throw 'Cannot read GitHub Package versions.' }
+          $versions = $versionsText | ConvertFrom-Json
+          if (-not ($versions | Where-Object { $_.name -eq $version })) { throw 'The published package version is missing.' }
+          Write-Output "Verified package: $($package.name) $version; visibility=$($package.visibility); repository=$($package.repository.full_name)"
+          Write-Output $package.html_url
+          Write-Output $release.html_url
