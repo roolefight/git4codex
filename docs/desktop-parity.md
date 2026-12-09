@@ -36,6 +36,8 @@
 - 工具窗口标题使用 JBUI 的 41 px 高度、12/16 px 标签边距与 3 px 下划线；标签内容只在已分配区域内滚动，不把内容高度保存为面板高度。
 - 连续改动使用同一背景及 DiffDrawUtil 的曲线连接。选择控件不参与行高计算；行号固定在边栏，常驻改动块复选框，行级操作在悬停或右键时提供。
 - 首次显示前将 OpenGL 前、后台缓冲区清为不透明深色，避免 eframe 0.33 在第一次交换缓冲区前显示未初始化画面；仍使用原生 Glow 渲染器。
+- 本机原生检查通过：首次前台缓冲区为深色、连续切换六个标签保持 230 px 面板高度、Diff 选择控件不改变 24 px 行高。SQL 多行改动和局部选中视图已检查；另有 9 项 UI、布局和语言专项通过。
+- [0.9.1 发布构建](https://github.com/roolefight/git4codex/actions/runs/48224681630)的全部 56 项测试及原生变基验收通过。[发布核验](https://github.com/roolefight/git4codex/actions/runs/48225644580)检查了下载文件、校验值、公开 Packages 版本与仓库关联；本机安装已对齐 [0.9.1 Release](https://github.com/roolefight/git4codex/releases/tag/v0.9.1)。
 
 ## 发布与资源占用
 
