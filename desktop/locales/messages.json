@@ -2346,5 +2346,9 @@
   "Hide Tool Window": [
     "隐藏工具窗口",
     "Hide Tool Window"
+  ],
+  "Include or exclude this change": [
+    "选择或取消选择此改动块",
+    "Include or exclude this change"
   ]
 }

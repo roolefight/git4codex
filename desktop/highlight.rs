@@ -20,16 +20,7 @@ pub(super) fn lines(
         changes: &[std::ops::Range<usize>],
     ) -> egui::text::LayoutJob {
         let mut job = egui::text::LayoutJob::default();
-        if let Some((number, text)) = text {
-            job.append(
-                &format!("{number:>5}  "),
-                0.0,
-                egui::TextFormat {
-                    font_id: FontId::monospace(14.0),
-                    color: MUTED,
-                    ..Default::default()
-                },
-            );
+        if let Some((_, text)) = text {
             let source = format!("{text}\n");
             if let Ok(tokens) = parser.highlight_line(&source, syntax) {
                 let mut offset = 0;

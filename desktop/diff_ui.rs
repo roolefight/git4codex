@@ -1,8 +1,60 @@
 use super::*;
 
+struct DiffBlock {
+    rows: std::ops::Range<usize>,
+    left: std::ops::Range<usize>,
+    right: std::ops::Range<usize>,
+    kind: char,
+}
+
+// One connector per continuous change, rather than one triangle per line.
+fn change_blocks(rows: &[DiffRow]) -> Vec<DiffBlock> {
+    let mut blocks = Vec::new();
+    let mut index = 0;
+    while index < rows.len() {
+        if !matches!(rows[index].kind, 'M' | '+' | '-') {
+            index += 1;
+            continue;
+        }
+        let start = index;
+        while index < rows.len() && matches!(rows[index].kind, 'M' | '+' | '-') {
+            index += 1;
+        }
+        let span = |left: bool| {
+            let mut present = (start..index).filter(|i| {
+                if left {
+                    rows[*i].left.is_some()
+                } else {
+                    rows[*i].right.is_some()
+                }
+            });
+            match present.next() {
+                Some(first) => first..present.last().map_or(first + 1, |i| i + 1),
+                None => start..start,
+            }
+        };
+        let left = span(true);
+        let right = span(false);
+        let kind = if left.is_empty() {
+            '+'
+        } else if right.is_empty() {
+            '-'
+        } else {
+            'M'
+        };
+        blocks.push(DiffBlock {
+            rows: start..index,
+            left,
+            right,
+            kind,
+        });
+    }
+    blocks
+}
+
 impl Workbench {
     pub(super) fn diff_panel(&mut self, ctx: &egui::Context) {
-        egui::CentralPanel::default()
+        let panel = egui::CentralPanel::default()
             .frame(egui::Frame::new().fill(BG).inner_margin(0.0))
             .show(ctx, |ui| {
                 if self.modal_open() {
@@ -10,9 +62,19 @@ impl Workbench {
                 }
                 self.diff_content(ui, ctx);
             });
+        if ctx.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| panel.response.rect.contains(p))
+        }) {
+            self.focused_tool = None;
+        }
     }
     pub(super) fn diff_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         ui.horizontal(|ui| {
+            crate::appearance::toolbar(ui);
+            ui.set_height(40.0);
             ui.add_space(10.0);
             if self.focused_diff && ui.button(tr("← Back · Esc")).clicked() {
                 self.focused_diff = false;
@@ -35,11 +97,38 @@ impl Workbench {
                 },
             );
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                ui.selectable_value(&mut self.unified, true, tr("Unified"));
-                ui.selectable_value(&mut self.unified, false, tr("Side-by-side"));
-                if ui.small_button(tr("Maximize")).clicked() {
+                ui.add_space(8.0);
+                let icon = if self.focused_diff {
+                    egui::include_image!("assets/jetbrains/restore_dark.svg")
+                } else {
+                    egui::include_image!("assets/jetbrains/maximize_dark.svg")
+                };
+                if ui
+                    .add_sized(
+                        [28.0, 28.0],
+                        egui::Button::image(
+                            egui::Image::new(icon).fit_to_exact_size(egui::vec2(16.0, 16.0)),
+                        ),
+                    )
+                    .on_hover_text(tr(if self.focused_diff {
+                        "← Back · Esc"
+                    } else {
+                        "Maximize"
+                    }))
+                    .clicked()
+                {
                     self.focused_diff = !self.focused_diff;
                 }
+                egui::ComboBox::from_id_salt("diff-view-mode")
+                    .selected_text(tr(if self.unified {
+                        "Unified"
+                    } else {
+                        "Side-by-side"
+                    }))
+                    .show_ui(ui, |ui| {
+                        ui.selectable_value(&mut self.unified, false, tr("Side-by-side"));
+                        ui.selectable_value(&mut self.unified, true, tr("Unified"));
+                    });
             });
         });
         ui.separator();
@@ -82,6 +171,7 @@ impl Workbench {
                 .collect()
         };
         ui.horizontal(|ui| {
+            crate::appearance::toolbar(ui);
             let previous = ui
                 .button("↑")
                 .on_hover_text(tr("Previous Difference · Shift+F7"))
@@ -129,10 +219,12 @@ impl Workbench {
             return;
         }
         let base_offset = self.diff_vertical;
+        let blocks = change_blocks(&self.rows);
         let mut action = None;
         let mut comment_line = None;
         if self.unified {
-            let (offset, hunk, line) = self.diff_column(ui, None, base_offset, staged, historical);
+            let (offset, hunk, line) =
+                self.diff_column(ui, None, base_offset, staged, historical, &blocks);
             self.diff_vertical = offset;
             action = hunk;
             comment_line = line;
@@ -191,8 +283,14 @@ impl Workbench {
                         }));
                     });
                 rows_top = column.cursor().top();
-                let (offset, hunk, line) =
-                    self.diff_column(&mut column, Some(left), base_offset, staged, historical);
+                let (offset, hunk, line) = self.diff_column(
+                    &mut column,
+                    Some(left),
+                    base_offset,
+                    staged,
+                    historical,
+                    &blocks,
+                );
                 if (offset - base_offset).abs() > 0.1 {
                     self.diff_vertical = offset;
                 }
@@ -207,44 +305,37 @@ impl Workbench {
                 .painter()
                 .with_clip_rect(divider.intersect(ui.clip_rect()));
             painter.rect_filled(divider, 0.0, Color32::from_rgb(37, 38, 42));
-            // Aligned rows use the same trapezium endpoints as
-            // DiffDividerDrawUtil.DividerPolygon; empty sides collapse to a line.
-            for (index, row) in self
-                .rows
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| matches!(row.kind, 'M' | '+' | '-'))
-            {
-                let top = rows_top + index as f32 * 24.0 - self.diff_vertical;
-                let bottom = top + 23.0;
-                if bottom < divider.top() || top > divider.bottom() {
+            for block in &blocks {
+                let position = |line: usize| rows_top + line as f32 * 24.0 - self.diff_vertical;
+                if position(block.rows.end) < divider.top()
+                    || position(block.rows.start) > divider.bottom()
+                {
                     continue;
                 }
-                let (a, b) = if row.left.is_some() {
-                    (top, bottom)
-                } else {
-                    (top + 11.0, top + 12.0)
-                };
-                let (c, d) = if row.right.is_some() {
-                    (top, bottom)
-                } else {
-                    (top + 11.0, top + 12.0)
-                };
-                let fill = match row.kind {
+                let (a, b) = (position(block.left.start), position(block.left.end));
+                let (c, d) = (position(block.right.start), position(block.right.end));
+                let fill = match block.kind {
                     '+' => ADDED,
                     '-' => REMOVED,
                     _ => Color32::from_rgb(40, 53, 65),
                 };
-                painter.add(egui::Shape::convex_polygon(
-                    vec![
-                        egui::pos2(divider.left(), a),
-                        egui::pos2(divider.right(), c),
-                        egui::pos2(divider.right(), d),
-                        egui::pos2(divider.left(), b),
-                    ],
-                    fill,
-                    egui::Stroke::new(1.0, fill),
-                ));
+                // DiffDrawUtil.makeCurve uses cubic curves with horizontal
+                // tangents. Render a strip, including zero-height empty sides.
+                let mut mesh = egui::Mesh::default();
+                for step in 0..=16 {
+                    let t = step as f32 / 16.0;
+                    let smooth = t * t * (3.0 - 2.0 * t);
+                    let x = divider.left()
+                        + divider.width() * (0.9 * t + 0.3 * t * t - 0.2 * t * t * t);
+                    mesh.colored_vertex(egui::pos2(x, a + (c - a) * smooth), fill);
+                    mesh.colored_vertex(egui::pos2(x, b + (d - b) * smooth), fill);
+                    if step > 0 {
+                        let i = step * 2;
+                        mesh.add_triangle(i - 2, i - 1, i);
+                        mesh.add_triangle(i - 1, i + 1, i);
+                    }
+                }
+                painter.add(mesh);
             }
             ui.allocate_rect(area, egui::Sense::hover());
         }
@@ -302,6 +393,7 @@ impl Workbench {
         vertical: f32,
         staged: bool,
         historical: bool,
+        blocks: &[DiffBlock],
     ) -> (f32, Option<usize>, Option<u32>) {
         let viewport_width = ui.available_width();
         let width = self
@@ -324,6 +416,7 @@ impl Workbench {
         };
         let mut hunk = None;
         let mut comment_line = None;
+        let smoke = std::env::args().any(|arg| arg == "--smoke");
         let output = egui::ScrollArea::both()
             .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .id_salt(("diff-column", side, &self.selected))
@@ -331,6 +424,8 @@ impl Workbench {
             .vertical_scroll_offset(vertical)
             .show_rows(ui, 24.0, count, |ui, range| {
                 ui.set_min_width(width);
+                let origin = ui.cursor().top();
+                let first = range.start;
                 for display in range {
                     let (index, left) = side
                         .map(|left| (display, left))
@@ -338,6 +433,12 @@ impl Workbench {
                     let row = &self.rows[index];
                     let (rect, response) =
                         ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
+                    if smoke {
+                        assert!(
+                            (rect.top() - origin - (display - first) as f32 * 24.0).abs() < 0.5,
+                            "Diff controls changed the fixed row height"
+                        );
+                    }
                     if row.kind == '@' || row.kind == 'F' {
                         if side != Some(false) {
                             ui.painter()
@@ -358,7 +459,11 @@ impl Workbench {
                                     egui::pos2(rect.left() + viewport_width - 34.0, rect.top()),
                                     egui::vec2(28.0, 24.0),
                                 );
-                                if ui
+                                let mut control =
+                                    ui.new_child(egui::UiBuilder::new().max_rect(button));
+                                control.spacing_mut().interact_size.y = 20.0;
+                                control.spacing_mut().button_padding.y = 2.0;
+                                if control
                                     .put(
                                         button,
                                         egui::Button::new(if staged { "←" } else { "→" })
@@ -380,48 +485,87 @@ impl Workbench {
                         }
                         continue;
                     }
-                    let color = match (row.kind, side, left) {
-                        // TextDiffTypeFactory mixes the block color 60% toward
-                        // the editor background when inner differences exist.
-                        ('M', Some(_), _) => Color32::from_rgb(40, 53, 65),
-                        ('M', None, true) | ('-', _, true) => REMOVED,
-                        ('M', None, false) | ('+', _, false) => ADDED,
+                    let block = blocks.iter().find(|block| block.rows.contains(&index));
+                    let line = if left { &row.left } else { &row.right };
+                    let color = match (block.map(|b| b.kind), side, left, line.is_some()) {
+                        (Some('M'), Some(_), _, true) => Color32::from_rgb(40, 53, 65),
+                        (Some('M'), None, true, true) | (Some('-'), _, true, true) => REMOVED,
+                        (Some('M'), None, false, true) | (Some('+'), _, false, true) => ADDED,
                         _ => BG,
                     };
                     ui.painter().rect_filled(rect, 0.0, color);
                     let gutter = egui::Rect::from_min_max(
-                        rect.min,
-                        egui::pos2(rect.left() + 85.0, rect.bottom()),
+                        egui::pos2(ui.clip_rect().left(), rect.top()),
+                        egui::pos2(ui.clip_rect().left() + 76.0, rect.bottom()),
                     );
-                    ui.painter()
-                        .rect_filled(gutter, 0.0, Color32::from_rgb(37, 38, 42));
-                    ui.painter().vline(
-                        gutter.right(),
-                        rect.y_range(),
-                        egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
-                    );
-                    if !historical
-                        && matches!(row.kind, 'M' | '+' | '-')
-                        && (if left {
-                            row.left.is_some()
-                        } else {
-                            row.right.is_some()
-                        })
-                    {
-                        let mut checked = self.diff_selected.contains(&index);
-                        let checkbox = egui::Rect::from_min_size(
-                            rect.min + egui::vec2(4.0, 0.0),
-                            egui::vec2(24.0, 24.0),
+                    ui.painter().rect_filled(gutter, 0.0, BG);
+                    if let Some((number, _)) = line {
+                        ui.painter().text(
+                            egui::pos2(gutter.right() - 9.0, rect.center().y),
+                            egui::Align2::RIGHT_CENTER,
+                            number.to_string(),
+                            FontId::monospace(14.0),
+                            Color32::from_rgb(111, 115, 122),
                         );
-                        if ui
-                            .put(checkbox, egui::Checkbox::without_text(&mut checked))
-                            .on_hover_text(tr("Include or exclude this changed line"))
-                            .changed()
-                        {
-                            if checked {
-                                self.diff_selected.insert(index);
-                            } else {
-                                self.diff_selected.remove(&index);
+                    }
+                    if !historical && line.is_some() {
+                        if let Some(block) = block {
+                            let block_control = index == block.rows.start
+                                && (side.is_none() || !left || block.right.is_empty());
+                            let hit = egui::Rect::from_min_size(gutter.min, egui::vec2(24.0, 24.0));
+                            let hovered = ui.rect_contains_pointer(gutter);
+                            let selected = self.diff_selected.contains(&index);
+                            let selected_count = block
+                                .rows
+                                .clone()
+                                .filter(|i| self.diff_selected.contains(i))
+                                .count();
+                            let primary_side = side.is_none() || !left || block.right.is_empty();
+                            if block_control
+                                || hovered
+                                || (primary_side && selected && selected_count < block.rows.len())
+                            {
+                                let mut checked = if block_control {
+                                    selected_count == block.rows.len()
+                                } else {
+                                    selected
+                                };
+                                // Isolate the widget from row layout: a normal 28 px
+                                // checkbox otherwise expands the 24 px diff row.
+                                let mut control = ui.new_child(
+                                    egui::UiBuilder::new()
+                                        .id_salt(("line-choice", index))
+                                        .max_rect(hit),
+                                );
+                                control.spacing_mut().interact_size.y = 20.0;
+                                let response = control
+                                    .put(
+                                        hit,
+                                        egui::Checkbox::without_text(&mut checked).indeterminate(
+                                            block_control
+                                                && selected_count > 0
+                                                && selected_count < block.rows.len(),
+                                        ),
+                                    )
+                                    .on_hover_text(tr(if block_control {
+                                        "Include or exclude this change"
+                                    } else {
+                                        "Include or exclude this changed line"
+                                    }));
+                                if response.changed() {
+                                    let indices = if block_control {
+                                        block.rows.clone()
+                                    } else {
+                                        index..index + 1
+                                    };
+                                    for i in indices {
+                                        if checked {
+                                            self.diff_selected.insert(i);
+                                        } else {
+                                            self.diff_selected.remove(&i);
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -432,9 +576,15 @@ impl Workbench {
                     };
                     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job.clone()));
                     ui.painter()
-                        .with_clip_rect(rect.intersect(ui.clip_rect()))
+                        .with_clip_rect(
+                            egui::Rect::from_min_max(
+                                egui::pos2(gutter.right(), rect.top()),
+                                rect.max,
+                            )
+                            .intersect(ui.clip_rect()),
+                        )
                         .galley(
-                            rect.left_top() + egui::vec2(32.0, 3.0),
+                            rect.left_top() + egui::vec2(84.0, 3.0),
                             galley,
                             Color32::WHITE,
                         );
@@ -503,5 +653,25 @@ impl Workbench {
                 }
             });
         (output.state.offset.y, hunk, comment_line)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn continuous_changes_form_single_connectors_and_preserve_empty_sides() {
+        let rows = diff_rows("@@ -1,2 +1,5 @@\n unchanged\n+first\n+second\n+third\n tail\n");
+        let blocks = change_blocks(&rows);
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].kind, '+');
+        assert!(blocks[0].left.is_empty());
+        assert_eq!(blocks[0].right.len(), 3);
+        assert_eq!(blocks[0].rows.len(), 3);
+        let rows = diff_rows("@@ -1,5 +1,2 @@\n unchanged\n-first\n-second\n-third\n tail\n");
+        let blocks = change_blocks(&rows);
+        assert_eq!(blocks.len(), 1);
+        assert!(blocks[0].right.is_empty());
+        assert_eq!(blocks[0].left.len(), 3);
     }
 }

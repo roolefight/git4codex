@@ -1,4 +1,4 @@
-param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
+param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
@@ -32,6 +32,9 @@ export function selectProject(project: Project) {
 [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source)
 [IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# GITFROMIDEA`nNative desktop client.`n")
 [IO.File]::WriteAllText((Join-Path $fixture 'config/settings.json'),"{`"theme`":`"dark`"}`n")
+if ($View -eq 'DiffBlocks') {
+    [IO.File]::WriteAllText((Join-Path $fixture 'config/production.sql'), "-- 生产：配置现有数据库`n-- 执行前备份数据库`nSET NAMES utf8mb4;`nSTART TRANSACTION;`n`nINSERT INTO config (code, name, value) VALUES ('access_entry', '单位准入权限项', '1536');`nCOMMIT;`n")
+}
 Git-Fixture @('add','.')
 Git-Fixture @('commit','-m','Initialize project management')
 if ($View -eq 'Narrow') {
@@ -69,6 +72,9 @@ if ($ExtraFiles -gt 0) {
     New-Item -ItemType Directory -Path $extraDirectory -Force | Out-Null
     for ($index=0; $index -lt $ExtraFiles; $index++) { [IO.File]::WriteAllText((Join-Path $extraDirectory "file-$index.rs"),"pub const VALUE: usize = $index;`n") }
 }
+if ($View -eq 'DiffBlocks') {
+    [IO.File]::WriteAllText((Join-Path $fixture 'config/production.sql'), "-- 生产：配置现有数据库及新增项目`n-- 执行前备份数据库并检查服务连接`n-- 先将下面集中填写区填写完整`nSET NAMES utf8mb4;`nSTART TRANSACTION;`n`n-- 集中填写区`n-- 保留数据库原值`nSET @project = 'production';`nINSERT INTO config (code, name, value) VALUES ('access_entry', '单位准入权限项', '2048');`nCOMMIT;`n")
+}
 $capture = Join-Path $runtime ('desktop-' + [guid]::NewGuid().ToString('N') + '.png')
 if ($View -eq 'RestoreSmall') {
     @{ window = '(inner_position_pixels:None,outer_position_pixels:None,fullscreen:false,maximized:false,inner_size_points:Some((x:64.0,y:64.0)))' } | ConvertTo-Json | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'state.ron')) -Encoding utf8
@@ -96,3 +102,9 @@ if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $capture)) { Get-Co
 Add-Type -AssemblyName System.Drawing
 $captureImage = [Drawing.Image]::FromFile($capture)
 try { if ($captureImage.Width -lt 900 -or $captureImage.Height -lt 600) { throw 'The framebuffer is too small to verify the desktop layout.' } } finally { $captureImage.Dispose() }
+
+if ($View -eq 'TabCycle') {
+    $layout = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'layout.json')) -Raw | ConvertFrom-Json
+    if ($layout.tabs -ne 6) { throw 'Native tab switching was not verified.' }
+    Write-Output "Verified native tab switching: 6 tabs, stable height $($layout.height) px"
+}

@@ -214,5 +214,21 @@
   {
     "path": "icons/src/language/rust_dark.svg",
     "sha": "86a824f9dd7397cddf12c3741bd79dd0c9795ee2"
+  },
+  {
+    "path": "icons/src/expui/toolwindows/commit@20x20_dark.svg",
+    "sha": "b52bc2ee2ec982e5b40ee1358ad09cc9e8105b20"
+  },
+  {
+    "path": "icons/src/expui/toolwindows/vcs@20x20_dark.svg",
+    "sha": "9e9be758d00eec4ac581c5185a3306bb1b40a2a3"
+  },
+  {
+    "path": "icons/src/expui/windows/maximize_dark.svg",
+    "sha": "e23d4d81e10221ff03b8a593354e02d1136362e8"
+  },
+  {
+    "path": "icons/src/expui/windows/restore_dark.svg",
+    "sha": "9216cfaf094499ed52a2faf49fcdb7de591bc86b"
   }
 ]

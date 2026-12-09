@@ -30,3 +30,10 @@ Diff viewport layout references DiffSplitter.java, DiffDividerDrawUtil.java
 and SimpleDiffViewer.java at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa.
 The divider uses registry.properties diff.divider.width=24.
 The independent Rust implementation is not the IntelliJ Swing component.
+
+0.9.1 toolbar and tool-window layout follows ActionButtonLook.java,
+SquareStripeButtonLook.kt and JBUI.java at the same 4fcaef... revision.
+Additional original assets: icons/src/expui/toolwindows/commit@20x20_dark.svg,
+vcs@20x20_dark.svg and icons/src/expui/windows/maximize_dark.svg, restore_dark.svg.
+The *_selected.svg copies replace #CED0D6 with #FFFFFF, following the selected
+stroke treatment in SquareStripeButtonLook.paintIcon; their geometry is unchanged.

@@ -531,6 +531,7 @@ pub struct Workbench {
     log_visible: bool,
     focused_diff: bool,
     log_tab: usize,
+    focused_tool: Option<&'static str>,
     filter: String,
     trees: [Tree; 4],
     picked: [FileSelection; 4],
@@ -577,6 +578,7 @@ impl Workbench {
     }
 
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+        crate::appearance::prepare_renderer(cc);
         crate::appearance::install(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
         let mut fonts = egui::FontDefinitions::default();
@@ -654,6 +656,7 @@ impl Workbench {
             log_visible: true,
             focused_diff: false,
             log_tab: 0,
+            focused_tool: None,
             filter: String::new(),
             trees: Default::default(),
             picked: Default::default(),
@@ -1079,6 +1082,7 @@ impl Workbench {
         egui::TopBottomPanel::top("toolbar")
             .exact_height(48.0)
             .show(ctx, |ui| {
+                crate::appearance::toolbar(ui);
                 ui.horizontal_centered(|ui| {
                     ui.add_enabled_ui(!self.busy && !self.modal_open(), |ui| {
                         self.git_menu(ui);
@@ -1379,17 +1383,22 @@ impl Workbench {
         }
     }
     fn commit_panel(&mut self, ctx: &egui::Context) {
-        egui::SidePanel::left("commit")
+        let panel = egui::SidePanel::left("commit")
             .default_width(340.0)
             .width_range(300.0..=600.0)
             .resizable(true)
             .show(ctx, |ui| {
                 if self.modal_open() { ui.disable(); }
                 ui.horizontal(|ui| {
+                    crate::appearance::toolbar(ui);
+                    ui.set_height(33.0);
                     ui.strong(tr("Commit"));
-                    if ui.small_button("−").clicked() {
-                        self.commit_visible = false;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui.add_sized([28.0, 28.0], egui::Button::new("−"))
+                            .on_hover_text(tr("Hide Tool Window")).clicked() {
+                            self.commit_visible = false;
+                        }
+                    });
                 });
                 ui.separator();
                 ui.add(
@@ -1399,6 +1408,7 @@ impl Workbench {
                         .desired_width(f32::INFINITY),
                 );
                 ui.horizontal(|ui| {
+                    crate::appearance::toolbar(ui);
                     if ui.add_enabled(!self.busy, egui::Button::new(tr("暂存全部"))).clicked() { self.mutate(Action::Stage { files:self.trees[1].paths().into_iter().chain(self.trees[2].paths()).collect(),unstage:false }); }
                     if ui.add_enabled(!self.busy, egui::Button::new(tr("取消全部暂存"))).clicked() { self.mutate(Action::Stage { files:self.trees[0].paths(),unstage:true }); }
                 });
@@ -1566,6 +1576,14 @@ impl Workbench {
                     });
                 }
             });
+        if ctx.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| panel.response.rect.contains(p))
+        }) {
+            self.focused_tool = Some("commit");
+        }
     }
     fn commit_changes(&mut self, message: String, push: bool) {
         if self.busy
@@ -1598,16 +1616,22 @@ impl Workbench {
         }
     }
     fn log_panel(&mut self, ctx: &egui::Context) {
-        egui::TopBottomPanel::bottom("git")
+        let panel = egui::TopBottomPanel::bottom("git")
             .default_height(230.0)
             .height_range(150.0..=600.0)
             .resizable(true)
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
             .show(ctx, |ui| {
+                ui.set_min_height(ui.available_height());
+                ui.spacing_mut().item_spacing.y = 0.0;
                 if self.modal_open() {
                     ui.disable();
                 }
                 ui.horizontal(|ui| {
+                    crate::appearance::toolbar(ui);
                     ui.spacing_mut().item_spacing.x = 0.0;
+                    ui.set_height(41.0);
+                    ui.add_space(12.0);
                     ui.strong("Git");
                     ui.add_space(12.0);
                     for (i, name) in [
@@ -1654,19 +1678,60 @@ impl Workbench {
                     ui.cursor().top(),
                     egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
                 );
-                ui.add_space(6.0);
-                ui.add_enabled_ui(!self.busy, |ui| match self.log_tab {
-                    0 => self.log_content(ui),
-                    1 => self.branches(ui),
-                    2 => self.stashes(ui),
-                    4 => self.pulls_panel(ui),
-                    5 => self.shelf_panel(ui),
-                    _ => self.worktree_content(ui),
+                crate::appearance::panel_body(ui, |ui| {
+                    egui::Frame::new().inner_margin(8).show(ui, |ui| {
+                        if self.busy {
+                            ui.disable();
+                        }
+                        match self.log_tab {
+                            0 => self.log_content(ui),
+                            1 => self.branches(ui),
+                            2 => self.stashes(ui),
+                            4 => self.pulls_panel(ui),
+                            5 => self.shelf_panel(ui),
+                            _ => self.worktree_content(ui),
+                        }
+                    });
                 });
             });
+        if std::env::args().any(|arg| arg == "--smoke")
+            && std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("TabCycle")
+        {
+            let key = egui::Id::new("smoke-git-height");
+            let height = panel.response.rect.height();
+            let previous = ctx.data(|data| data.get_temp::<f32>(key));
+            if let Some(previous) = previous {
+                assert!(
+                    (height - previous).abs() < 0.5,
+                    "Switching tab {} changed height: {} -> {}",
+                    self.log_tab,
+                    previous,
+                    height
+                );
+            }
+            ctx.data_mut(|data| data.insert_temp(key, height));
+            if self.started.elapsed().as_secs() >= 20 {
+                if let Some(path) = std::env::var_os("GIT_WORKBENCH_CAPTURE") {
+                    let path = PathBuf::from(path).with_extension("layout.json");
+                    if !path.exists() {
+                        std::fs::write(path, format!("{{\"tabs\":6,\"height\":{height}}}"))
+                            .expect("Write tab verification");
+                    }
+                }
+            }
+        }
+        if ctx.input(|i| {
+            i.pointer.any_pressed()
+                && i.pointer
+                    .interact_pos()
+                    .is_some_and(|p| panel.response.rect.contains(p))
+        }) {
+            self.focused_tool = Some("git");
+        }
     }
     fn log_content(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
+            crate::appearance::toolbar(ui);
             ui.add(
                 egui::TextEdit::singleline(&mut self.log_filter.text)
                     .hint_text(tr("Text"))
@@ -2296,6 +2361,10 @@ fn file_icon(ui: &mut egui::Ui, path: &str) {
 }
 
 impl eframe::App for Workbench {
+    fn clear_color(&self, _: &egui::Visuals) -> [f32; 4] {
+        BG.to_normalized_gamma_f32()
+    }
+
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.window_checked {
             if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
@@ -2372,6 +2441,12 @@ impl eframe::App for Workbench {
                 }
             }
         }
+        if std::env::args().any(|arg| arg == "--smoke")
+            && std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("TabCycle")
+            && self.started.elapsed().as_secs() >= 6
+        {
+            self.log_tab = ((self.started.elapsed().as_secs() - 6) / 2 % 6) as usize;
+        }
         self.toolbar(ctx);
         egui::TopBottomPanel::bottom("status")
             .exact_height(28.0)
@@ -2443,45 +2518,43 @@ impl eframe::App for Workbench {
             self.welcome(ctx);
         } else {
             egui::SidePanel::left("tools")
-                .exact_width(48.0)
-                .frame(egui::Frame::new().fill(PANEL).inner_margin(6))
+                .exact_width(40.0)
+                .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
                 .resizable(false)
                 .show(ctx, |ui| {
-                    ui.spacing_mut().button_padding = egui::vec2(4.0, 4.0);
-                    ui.visuals_mut().selection.bg_fill = Color32::from_rgb(53, 116, 240);
-                    if ui
-                        .add(
-                            egui::Button::image(
-                                egui::Image::new(egui::include_image!(
-                                    "assets/jetbrains/tool_commit.svg"
-                                ))
-                                .fit_to_exact_size(egui::vec2(20.0, 20.0)),
-                            )
-                            .selected(self.commit_visible)
-                            .min_size(egui::vec2(36.0, 36.0)),
-                        )
-                        .on_hover_text(tr("Commit · Alt+0"))
-                        .clicked()
+                    if crate::appearance::stripe_button(
+                        ui,
+                        if self.focused_tool == Some("commit") && self.commit_visible {
+                            egui::include_image!("assets/jetbrains/tool_commit_selected.svg")
+                        } else {
+                            egui::include_image!("assets/jetbrains/tool_commit_dark.svg")
+                        },
+                        self.commit_visible,
+                        self.focused_tool == Some("commit") && self.commit_visible,
+                    )
+                    .on_hover_text(tr("Commit · Alt+0"))
+                    .clicked()
                     {
                         self.commit_visible = !self.commit_visible;
+                        self.focused_tool = self.commit_visible.then_some("commit");
                         self.focused_diff = false;
                     }
                     ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::image(
-                                    egui::Image::new(egui::include_image!(
-                                        "assets/jetbrains/tool_vcs.svg"
-                                    ))
-                                    .fit_to_exact_size(egui::vec2(20.0, 20.0)),
-                                )
-                                .selected(self.log_visible)
-                                .min_size(egui::vec2(36.0, 36.0)),
-                            )
-                            .on_hover_text("Git · Alt+9")
-                            .clicked()
+                        if crate::appearance::stripe_button(
+                            ui,
+                            if self.focused_tool == Some("git") && self.log_visible {
+                                egui::include_image!("assets/jetbrains/tool_vcs_selected.svg")
+                            } else {
+                                egui::include_image!("assets/jetbrains/tool_vcs_dark.svg")
+                            },
+                            self.log_visible,
+                            self.focused_tool == Some("git") && self.log_visible,
+                        )
+                        .on_hover_text("Git · Alt+9")
+                        .clicked()
                         {
                             self.log_visible = !self.log_visible;
+                            self.focused_tool = self.log_visible.then_some("git");
                             self.focused_diff = false;
                         }
                     });
@@ -2518,7 +2591,15 @@ impl eframe::App for Workbench {
                 if let Some(file) = self.state.as_ref().and_then(|s| {
                     s.changes
                         .iter()
-                        .find(|c| c.path.ends_with(".ts") || c.path.ends_with(".rs"))
+                        .find(|c| {
+                            if std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref()
+                                == Ok("DiffBlocks")
+                            {
+                                c.path.ends_with(".sql")
+                            } else {
+                                c.path.ends_with(".ts") || c.path.ends_with(".rs")
+                            }
+                        })
                         .map(|c| (c.path.clone(), c.staged()))
                 }) {
                     self.select(file.0, file.1, None);
