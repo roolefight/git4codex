@@ -1,24 +1,30 @@
-# Git Workbench
+# GITFROMIDEA
 
 以 IDEA 的 Git 工具窗口、暂存区、Diff、日志和操作流程为参照的独立 Windows 应用。Rust 原生界面，调用系统 Git；不依赖 Codex、IntelliJ、JVM、Node 或浏览器。
 
-当前为 **0.8.1 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
+当前为 **0.9.0 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
 
-[下载 Windows ZIP](https://github.com/roolefight/git4codex/releases/download/v0.8.1/git-workbench-windows-x64-0.8.1.zip) · [版本说明与校验和](https://github.com/roolefight/git4codex/releases/tag/v0.8.1) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
+[Windows 版本与下载](https://github.com/roolefight/git4codex/releases) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
+
+原名 Git Workbench。0.9.0 起应用、程序文件、安装入口和分发包统一为 GITFROMIDEA；仓库地址及旧版本链接保留。已有项目、提交草稿和账号继续沿用。
 
 ## 使用
 
-解压 Windows 发布包，运行 `git-workbench.exe`。需要 Windows 10/11 x64 和可在 PATH 中调用的 Git。也可传入仓库或 Worktree 路径：
+解压 Windows 发布包，运行 `gitfromidea.exe`。需要 Windows 10/11 x64 和可在 PATH 中调用的 Git。也可传入仓库或 Worktree 路径：
 
 ```powershell
-.\git-workbench.exe F:\projects\my-repository
+.\gitfromidea.exe F:\projects\my-repository
 ```
 
 也可在解压目录运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`，安装到当前用户目录并创建开始菜单快捷方式；加 `-DesktopShortcut` 可创建桌面快捷方式。不安装后台服务，不修改系统 PATH。
 
 左侧 Commit 文件树、中央 Diff、底部 Git / Log 分别可调整大小、收起。顶部切换项目，项目提交草稿分别保存。文件和目录的右键菜单可定位到资源管理器。
 
-- Commit：文件及目录暂存、多选、按块暂存、取消暂存、提交、Amend、Commit and Push。
+右下角“语言 / Language”可选择简体中文、English 或跟随系统，设置会保存。表单、菜单、提示和应用错误均提供中英文；文件路径、分支名、提交内容及 Git/托管服务原始输出保留原文。
+
+局部提交：在 Diff 行号区勾选改动行，点击“暂存所选行”，核对左侧“已暂存”内容后提交。未勾选的改动保留在工作区；也可在已暂存的 Diff 中按行取消暂存。
+
+- Commit：文件及目录暂存、多选、按行或块暂存、取消暂存、提交、Amend、Commit and Push。
 - Diff：双栏、统一显示、行号、多语言后台高亮、字符级变化、差异导航、独立放大。
 - Git：日志与拓扑、筛选、分支、Tag、Remotes、Clone / Init、Fetch、Pull、Merge、Rebase、Cherry-pick、Revert、Reset、Stash、Shelf、补丁和 Worktree。
 - Push：明确审阅源、远端、目标和提交；普通推送不强制覆盖。Force Push 单独审阅远端提交，使用显式 `--force-with-lease`。
@@ -45,4 +51,4 @@ cargo fetch --locked
 
 ## 许可与来源
 
-项目代码采用 [MIT](LICENSE)。JetBrains 图标与配色依据保留 Apache-2.0 声明，见 [第三方声明](third_party/jetbrains/NOTICE)。TypeScript 语法保留 [上游 Apache-2.0 声明](third_party/typescript/NOTICE)，Oniguruma 保留 [上游许可](third_party/oniguruma/LICENSE)。使用系统 Git 执行仓库操作，不嵌入 IntelliJ 的 Java 插件或运行时。该项目不隶属于 JetBrains。
+项目代码采用 [MIT](LICENSE)。JetBrains 图标与配色依据保留 Apache-2.0 声明，见 [第三方声明](third_party/jetbrains/NOTICE)。JetBrains Mono 字体采用 [SIL OFL](third_party/jetbrains-mono/OFL.txt)。TypeScript 语法保留 [上游 Apache-2.0 声明](third_party/typescript/NOTICE)，Oniguruma 保留 [上游许可](third_party/oniguruma/LICENSE)。使用系统 Git 执行仓库操作，不嵌入 IntelliJ 的 Java 插件或运行时。该项目不隶属于 JetBrains。

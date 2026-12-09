@@ -5,19 +5,19 @@ try {
     $manifest = Get-Content -LiteralPath 'Cargo.toml' -Raw
     $version = [regex]::Match($manifest, '(?m)^version\s*=\s*"([^"]+)"').Groups[1].Value
     if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$') { throw 'Invalid Cargo version.' }
-    $executable = Join-Path $projectRoot 'target/release/git-workbench.exe'
+    $executable = Join-Path $projectRoot 'target/release/gitfromidea.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw 'Run cargo build --release --locked first.' }
     $sourceFiles = @(Get-ChildItem -LiteralPath 'desktop' -Recurse -File) + @(Get-Item -LiteralPath 'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml')
     $newestSource = $sourceFiles | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     if ((Get-Item -LiteralPath $executable).LastWriteTimeUtc -lt $newestSource.LastWriteTimeUtc) { throw 'The executable is older than the source. Rebuild before packaging.' }
     $release = Join-Path $projectRoot 'release'
-    $stage = Join-Path $release "git-workbench-windows-x64-$version"
+    $stage = Join-Path $release "gitfromidea-windows-x64-$version"
     $resolvedRelease = [IO.Path]::GetFullPath($release).TrimEnd('\') + '\'
     $resolvedStage = [IO.Path]::GetFullPath($stage)
-    if (-not $resolvedStage.StartsWith($resolvedRelease,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($resolvedStage) -ne "git-workbench-windows-x64-$version") { throw 'Invalid package staging directory.' }
+    if (-not $resolvedStage.StartsWith($resolvedRelease,[StringComparison]::OrdinalIgnoreCase) -or [IO.Path]::GetFileName($resolvedStage) -ne "gitfromidea-windows-x64-$version") { throw 'Invalid package staging directory.' }
     if (Test-Path -LiteralPath $resolvedStage) { Remove-Item -LiteralPath $resolvedStage -Recurse -Force }
     New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    Copy-Item -LiteralPath $executable -Destination (Join-Path $stage 'git-workbench.exe')
+    Copy-Item -LiteralPath $executable -Destination (Join-Path $stage 'gitfromidea.exe')
     Copy-Item -LiteralPath 'LICENSE','README.md' -Destination $stage
     Copy-Item -LiteralPath 'scripts/install-desktop.ps1' -Destination (Join-Path $stage 'install.ps1')
     [IO.File]::WriteAllText((Join-Path $stage 'VERSION'),$version)
@@ -32,7 +32,7 @@ try {
     New-Item -ItemType Directory -Path $licenses -Force | Out-Null
     $index = @()
     foreach ($package in $metadata.packages) {
-        if ($package.name -eq 'git-workbench') { continue }
+        if ($package.name -eq 'gitfromidea') { continue }
         $packageRoot = Split-Path $package.manifest_path -Parent
         $destination = Join-Path $licenses ($package.name + '-' + $package.version)
         New-Item -ItemType Directory -Path $destination -Force | Out-Null
@@ -45,7 +45,7 @@ try {
     }
     $index | ConvertTo-Json -Depth 3 | Set-Content -LiteralPath (Join-Path $licenses 'index.json') -Encoding utf8
     Get-ChildItem -LiteralPath $stage -Recurse -File | Where-Object { $_.LastWriteTimeUtc.Year -lt 1980 } | ForEach-Object { $_.LastWriteTimeUtc = [datetime]'1980-01-01T00:00:00Z' }
-    $zip = Join-Path $release "git-workbench-windows-x64-$version.zip"
+    $zip = Join-Path $release "gitfromidea-windows-x64-$version.zip"
     Compress-Archive -LiteralPath $stage -DestinationPath $zip -Force
     $nuget = Join-Path $projectRoot '.runtime/nuget-6.13.2.exe'
     New-Item -ItemType Directory -Path (Split-Path $nuget -Parent) -Force | Out-Null
@@ -54,7 +54,7 @@ try {
     $specification = @"
 <?xml version="1.0"?>
 <package><metadata>
-<id>GitWorkbench.Desktop</id><version>$version</version><authors>roolefight</authors>
+<id>GITFROMIDEA.Desktop</id><version>$version</version><authors>roolefight</authors>
 <description>Native Windows Git desktop client. Contains a Rust executable, not a .NET library. Requires system Git.</description>
 <license type="file">tools/win-x64/LICENSE</license><readme>README.md</readme>
 <projectUrl>https://github.com/roolefight/git4codex</projectUrl>
@@ -65,11 +65,11 @@ try {
 <file src="README.md" target="README.md" />
 </files></package>
 "@
-    $specPath = Join-Path $projectRoot '.runtime/GitWorkbench.Desktop.nuspec'
+    $specPath = Join-Path $projectRoot '.runtime/GITFROMIDEA.Desktop.nuspec'
     [IO.File]::WriteAllText($specPath,$specification)
     & $nuget pack $specPath -BasePath $stage -OutputDirectory $release -NoPackageAnalysis -NonInteractive
     if ($LASTEXITCODE -ne 0) { throw 'NuGet packaging failed.' }
-    foreach ($artifact in @($zip,(Join-Path $release "GitWorkbench.Desktop.$version.nupkg"))) {
+    foreach ($artifact in @($zip,(Join-Path $release "GITFROMIDEA.Desktop.$version.nupkg"))) {
         $hash = (Get-FileHash -LiteralPath $artifact -Algorithm SHA256).Hash.ToLowerInvariant()
         [IO.File]::WriteAllText(($artifact + '.sha256'), ($hash + '  ' + [IO.Path]::GetFileName($artifact) + "`n"))
         Get-Item -LiteralPath $artifact | Select-Object Name,Length

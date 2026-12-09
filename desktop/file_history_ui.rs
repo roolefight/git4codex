@@ -5,14 +5,14 @@ impl Workbench {
         let mut selected = None;
         if let Some((file, revisions)) = &self.file_history {
             let mut open = true;
-            egui::Window::new(format!("History — {file}"))
+            egui::Window::new(tf("History — {file}", &[("file", format!("{}", file))]))
                 .id(egui::Id::new("file-history"))
                 .open(&mut open)
                 .default_size([820.0, 400.0])
                 .show(ctx, |ui| {
-                    ui.label(
+                    ui.label(tr(
                         "最近 100 次修改，包含重命名前的历史。选择一行在中央 Diff 中查看该次改动。",
-                    );
+                    ));
                     egui::ScrollArea::both().show_rows(ui, 24.0, revisions.len(), |ui, range| {
                         for index in range {
                             let revision = &revisions[index];
@@ -41,7 +41,7 @@ impl Workbench {
         }
         if let Some((file, annotations)) = &self.annotation {
             let mut open = true;
-            egui::Window::new(format!("Annotate — {file}"))
+            egui::Window::new(tf("Annotate — {file}", &[("file", format!("{}", file))]))
                 .id(egui::Id::new("annotate"))
                 .open(&mut open)
                 .default_size([1050.0, 550.0])
@@ -88,10 +88,10 @@ impl Workbench {
         };
         if !self.conflict_choices.is_empty() {
             use git::conflict::{Choice, Part};
-            ui.label("逐块选择合并内容，完成后统一应用。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。");
+            ui.label(tr("逐块选择合并内容，完成后统一应用。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。"));
             ui.horizontal(|ui| {
                 if ui
-                    .add_enabled(self.conflict_chunk > 0, egui::Button::new("↑ Previous"))
+                    .add_enabled(self.conflict_chunk > 0, egui::Button::new(tr("↑ Previous")))
                     .clicked()
                 {
                     self.conflict_chunk -= 1;
@@ -99,20 +99,28 @@ impl Workbench {
                 if ui
                     .add_enabled(
                         self.conflict_chunk + 1 < self.conflict_choices.len(),
-                        egui::Button::new("↓ Next"),
+                        egui::Button::new(tr("↓ Next")),
                     )
                     .clicked()
                 {
                     self.conflict_chunk += 1;
                 }
-                ui.label(format!(
-                    "冲突 {} / {} · 已选择 {}",
-                    self.conflict_chunk + 1,
-                    self.conflict_choices.len(),
-                    self.conflict_choices
-                        .iter()
-                        .filter(|choice| choice.is_some())
-                        .count()
+                ui.label(tf(
+                    "冲突 {0} / {1} · 已选择 {2}",
+                    &[
+                        ("0", format!("{}", self.conflict_chunk + 1)),
+                        ("1", format!("{}", self.conflict_choices.len())),
+                        (
+                            "2",
+                            format!(
+                                "{}",
+                                self.conflict_choices
+                                    .iter()
+                                    .filter(|choice| choice.is_some())
+                                    .count()
+                            ),
+                        ),
+                    ],
                 ));
             });
             let blocks: Vec<_> = conflict
@@ -134,15 +142,15 @@ impl Workbench {
             let (yours, base, theirs) = blocks[self.conflict_chunk];
             let choice = &mut self.conflict_choices[self.conflict_chunk];
             ui.horizontal(|ui| {
-                ui.selectable_value(choice, Some(Choice::Yours), "Accept Yours");
-                ui.selectable_value(choice, Some(Choice::Both), "Accept Both · 本地在前");
-                ui.selectable_value(choice, Some(Choice::Theirs), "Accept Theirs");
-                if ui.button("Reset Choice").clicked() {
+                ui.selectable_value(choice, Some(Choice::Yours), tr("Accept Yours"));
+                ui.selectable_value(choice, Some(Choice::Both), tr("Accept Both · 本地在前"));
+                ui.selectable_value(choice, Some(Choice::Theirs), tr("Accept Theirs"));
+                if ui.button(tr("Reset Choice")).clicked() {
                     *choice = None;
                 }
             });
             if let Some(base) = base {
-                ui.collapsing("Base · 共同祖先", |ui| {
+                ui.collapsing(tr("Base · 共同祖先"), |ui| {
                     egui::ScrollArea::both()
                         .id_salt("conflict-base-block")
                         .max_height(120.0)
@@ -155,7 +163,7 @@ impl Workbench {
                 Some(Choice::Yours) => yours.clone(),
                 Some(Choice::Theirs) => theirs.clone(),
                 Some(Choice::Both) => format!("{yours}{theirs}"),
-                None => "尚未选择此块的合并结果".into(),
+                None => tr("尚未选择此块的合并结果").into(),
             };
             ui.columns(3, |columns| {
                 for (index, (label, text)) in
@@ -163,7 +171,7 @@ impl Workbench {
                         .iter()
                         .enumerate()
                 {
-                    columns[index].strong(*label);
+                    columns[index].strong(tr(label));
                     egui::ScrollArea::both()
                         .id_salt(("conflict-block", index, self.conflict_chunk))
                         .max_height(220.0)
@@ -176,7 +184,7 @@ impl Workbench {
             if let Some(choices) = choices {
                 if let Ok(result) = git::conflict::render(&conflict.parts, &choices) {
                     ui.separator();
-                    ui.collapsing("Preview Result · 完整合并结果", |ui| {
+                    ui.collapsing(tr("Preview Result · 完整合并结果"), |ui| {
                         let lines: Vec<_> = result.lines().collect();
                         egui::ScrollArea::both()
                             .id_salt("conflict-result")
@@ -188,11 +196,17 @@ impl Workbench {
                             });
                     });
                     if ui
-                        .add_enabled(!self.busy, egui::Button::new("Apply and Mark Resolved…"))
+                        .add_enabled(
+                            !self.busy,
+                            egui::Button::new(tr("Apply and Mark Resolved…")),
+                        )
                         .clicked()
                     {
                         self.confirmation = Some((
-                            format!("将预览的合并结果写入 {} 并暂存为已解决？", conflict.file),
+                            tf(
+                                "将预览的合并结果写入 {0} 并暂存为已解决？",
+                                &[("0", format!("{}", conflict.file))],
+                            ),
                             Action::Advanced(Advanced::ResolveChunks {
                                 file: conflict.file.clone(),
                                 choices,
@@ -203,7 +217,7 @@ impl Workbench {
             }
             return;
         }
-        ui.label("对照 Yours / Base / Theirs。接受整个版本后标记为已解决；需要组合修改时，可在外部编辑器修改后暂存。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。");
+        ui.label(tr("对照 Yours / Base / Theirs。接受整个版本后标记为已解决；需要组合修改时，可在外部编辑器修改后暂存。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。"));
         let mut accepted = None;
         ui.columns(3, |columns| {
             for (index, (label, content)) in [
@@ -216,15 +230,15 @@ impl Workbench {
             {
                 let column = &mut columns[index];
                 column.horizontal(|ui| {
-                    ui.strong(*label);
+                    ui.strong(tr(label));
                     if index != 1
                         && ui
                             .add_enabled(
                                 !self.busy,
                                 egui::Button::new(if content.is_some() {
-                                    "Accept…"
+                                    tr("Accept…")
                                 } else {
-                                    "Accept Deletion…"
+                                    tr("Accept Deletion…")
                                 }),
                             )
                             .clicked()
@@ -245,16 +259,19 @@ impl Workbench {
                             });
                     }
                     None => {
-                        column.label("该版本不存在此文件");
+                        column.label(tr("该版本不存在此文件"));
                     }
                 }
             }
         });
         if let Some(side) = accepted {
             self.confirmation = Some((
-                format!(
-                    "用 {side} 的整个版本解决 {}？该版本不存在文件时，将接受删除。",
-                    conflict.file
+                tf(
+                    "用 {side} 的整个版本解决 {0}？该版本不存在文件时，将接受删除。",
+                    &[
+                        ("side", format!("{}", side)),
+                        ("0", format!("{}", conflict.file)),
+                    ],
                 ),
                 Action::Advanced(Advanced::Resolve {
                     file: conflict.file.clone(),

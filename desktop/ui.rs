@@ -6,6 +6,8 @@ mod actions_ui;
 mod diff_ui;
 #[path = "file_history_ui.rs"]
 mod file_history_ui;
+#[path = "form_ui.rs"]
+mod form_ui;
 #[path = "highlight.rs"]
 mod highlight;
 #[path = "hosting_ui.rs"]
@@ -14,7 +16,10 @@ mod hosting_ui;
 mod push_ui;
 #[path = "rebase_ui.rs"]
 mod rebase_ui;
+#[path = "welcome_ui.rs"]
+mod welcome_ui;
 use crate::hosting::{Account, Api, HostingAction, Provider, Pull, PullDetail};
+use crate::i18n::{Language, tf, tr};
 use eframe::egui::{self, Color32, FontId, RichText};
 use hosting_ui::HostingUi;
 use serde::{Deserialize, Serialize};
@@ -38,7 +43,9 @@ const REMOVED: Color32 = Color32::from_rgb(72, 74, 74);
 const MODIFIED: Color32 = Color32::from_rgb(56, 85, 112);
 
 #[derive(Default, Serialize, Deserialize)]
-struct Preferences {
+pub(crate) struct Preferences {
+    #[serde(default)]
+    language: Language,
     projects: Vec<PathBuf>,
     current: Option<PathBuf>,
     drafts: BTreeMap<PathBuf, String>,
@@ -132,15 +139,15 @@ impl Worker {
                             None => {
                                 let Some(path) = rfd::FileDialog::new()
                                     .set_directory(&root)
-                                    .set_title(&kind)
+                                    .set_title(tr(&kind))
                                     .pick_file()
                                 else {
                                     return Ok(Reply::Done);
                                 };
                                 path.strip_prefix(&root)
-                                    .map_err(|_| "请选择当前仓库中的文件。")?
+                                    .map_err(|_| tr("请选择当前仓库中的文件。"))?
                                     .to_str()
-                                    .ok_or("文件路径编码无效。")?
+                                    .ok_or(tr("文件路径编码无效。"))?
                                     .replace('\\', "/")
                             }
                         };
@@ -152,7 +159,7 @@ impl Worker {
                             "Resolve Conflicts" => {
                                 git::conflict_versions(&root, &file).map(Reply::Conflict)
                             }
-                            _ => Err("未知文件视图。".into()),
+                            _ => Err(tr("未知文件视图。").into()),
                         }
                     })(),
                     Job::Shelves(root) => git::run(
@@ -244,12 +251,12 @@ impl Worker {
                             "Tags" => git::run(&p, &["tag", "-n"]),
                             "Remotes" => git::run(&p, &["remote", "-v"]),
                             "Reflog" => git::run(&p, &["reflog", "-100", "--date=iso"]),
-                            _ => Err("未知查看操作".into()),
+                            _ => Err(tr("未知查看操作").into()),
                         };
                         result.map(|text| Reply::Text(kind, text))
                     }
                     Job::Pick => rfd::FileDialog::new()
-                        .set_title("打开 Git 仓库 / Worktree")
+                        .set_title(tr("打开 Git 仓库 / Worktree"))
                         .pick_folder()
                         .map_or(Ok(Reply::Done), |p| git::open(&p).map(Reply::State)),
                     Job::Open(p) => git::open(&p).map(Reply::State),
@@ -447,6 +454,9 @@ fn diff_rows(patch: &str) -> Vec<DiffRow> {
         }
     }
     flush(&mut rows, &mut deleted, &mut added);
+    if rows.iter().filter(|row| row.kind == 'F').count() == 1 {
+        rows.retain(|row| row.kind != 'F');
+    }
     rows
 }
 
@@ -507,6 +517,7 @@ pub struct Workbench {
     worker: Worker,
     followups: VecDeque<(Job, &'static str)>,
     window_focused: bool,
+    window_checked: bool,
     last_refresh: Instant,
     state: Option<Snapshot>,
     busy: bool,
@@ -526,6 +537,7 @@ pub struct Workbench {
     selected: Option<(String, bool, Option<String>)>,
     patch: String,
     rows: Vec<DiffRow>,
+    diff_selected: BTreeSet<usize>,
     diff_loading: bool,
     diff_generation: u64,
     highlighted: Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>,
@@ -533,6 +545,7 @@ pub struct Workbench {
     unified_indices: Vec<(usize, bool)>,
     difference: usize,
     diff_vertical: f32,
+    diff_split: f32,
     log: Vec<Commit>,
     graph: Vec<crate::graph::Row>,
     log_ref: String,
@@ -555,29 +568,29 @@ pub struct Workbench {
 }
 
 impl Workbench {
+    fn modal_open(&self) -> bool {
+        self.dialog.is_some()
+            || self.confirmation.is_some()
+            || self.hosting.accounts_open
+            || self.hosting.create_open
+            || self.hosting.confirmation.is_some()
+    }
+
     pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
-        cc.egui_ctx.set_theme(egui::Theme::Dark);
+        crate::appearance::install(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
-        let mut visuals = egui::Visuals::dark();
-        visuals.panel_fill = PANEL;
-        visuals.window_fill = PANEL;
-        visuals.extreme_bg_color = BG;
-        visuals.selection.bg_fill = Color32::from_rgb(46, 67, 110);
-        visuals.override_text_color = Some(Color32::from_rgb(188, 190, 196));
-        cc.egui_ctx.set_visuals(visuals);
-        let mut style = (*cc.egui_ctx.style()).clone();
-        style.spacing.item_spacing = egui::vec2(6.0, 4.0);
-        style
-            .text_styles
-            .insert(egui::TextStyle::Body, FontId::proportional(13.0));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Button, FontId::proportional(13.0));
-        style
-            .text_styles
-            .insert(egui::TextStyle::Monospace, FontId::monospace(13.0));
-        cc.egui_ctx.set_style(style);
         let mut fonts = egui::FontDefinitions::default();
+        fonts.font_data.insert(
+            "JetBrains Mono".into(),
+            Arc::new(egui::FontData::from_static(include_bytes!(
+                "assets/fonts/JetBrainsMono-Regular.ttf"
+            ))),
+        );
+        fonts
+            .families
+            .entry(egui::FontFamily::Monospace)
+            .or_default()
+            .insert(0, "JetBrains Mono".into());
         if let Ok(bytes) = std::fs::read("C:/Windows/Fonts/msyh.ttc") {
             fonts.font_data.insert(
                 "Chinese".into(),
@@ -598,7 +611,14 @@ impl Workbench {
             .unwrap_or_default();
         if std::env::args().any(|a| a == "--smoke") {
             preferences = Preferences::default();
+            preferences.language =
+                if std::env::var("GITFROMIDEA_SMOKE_LANGUAGE").as_deref() == Ok("en") {
+                    Language::English
+                } else {
+                    Language::Chinese
+                };
         }
+        crate::i18n::set_language(preferences.language);
         let initial = std::env::args()
             .skip(1)
             .find(|s| !s.starts_with('-'))
@@ -620,6 +640,7 @@ impl Workbench {
             followups: VecDeque::new(),
             save_preferences: false,
             window_focused: true,
+            window_checked: false,
             last_refresh: Instant::now(),
             state: None,
             busy: false,
@@ -639,6 +660,7 @@ impl Workbench {
             selected: None,
             patch: String::new(),
             rows: Vec::new(),
+            diff_selected: BTreeSet::new(),
             diff_loading: false,
             diff_generation: 0,
             highlighted: Vec::new(),
@@ -646,6 +668,7 @@ impl Workbench {
             unified_indices: Vec::new(),
             difference: 0,
             diff_vertical: 0.0,
+            diff_split: 0.5,
             log: Vec::new(),
             graph: Vec::new(),
             log_ref: "HEAD".into(),
@@ -666,8 +689,10 @@ impl Workbench {
             confirmation: None,
             started: Instant::now(),
         };
-        if let Some(path) = initial {
-            app.submit(Job::Open(path), "正在打开仓库…");
+        if let Some(path) = initial
+            .filter(|_| std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() != Ok("Welcome"))
+        {
+            app.submit(Job::Open(path), tr("正在打开仓库…"));
         }
         app
     }
@@ -688,13 +713,13 @@ impl Workbench {
         if let Some(s) = &self.state {
             self.submit(
                 Job::Mutate(s.root.clone(), s.version.clone(), action),
-                "正在执行 Git 操作…",
+                tr("正在执行 Git 操作…"),
             );
         }
     }
     fn refresh(&mut self) {
         if let Some(root) = self.root() {
-            self.submit(Job::Refresh(root), "正在刷新…");
+            self.submit(Job::Refresh(root), tr("正在刷新…"));
         }
     }
     fn set_state(&mut self, state: Snapshot) {
@@ -789,7 +814,7 @@ impl Workbench {
                     } else {
                         Job::Diff(state.root.clone(), file.clone(), staged, None)
                     },
-                    "正在更新文件差异…",
+                    tr("正在更新文件差异…"),
                 ));
             } else {
                 self.selected = None;
@@ -807,22 +832,23 @@ impl Workbench {
                     0,
                     self.log_filter.clone(),
                 ),
-                "正在读取日志…",
+                tr("正在读取日志…"),
             ));
         }
         if !self.worktrees.is_empty() {
             self.followups
-                .push_back((Job::Trees(state.root.clone()), "正在更新 Worktrees…"));
+                .push_back((Job::Trees(state.root.clone()), tr("正在更新 Worktrees…")));
         }
         if !self.shelves.is_empty() {
             self.followups
-                .push_back((Job::Shelves(state.root.clone()), "正在更新 Shelf…"));
+                .push_back((Job::Shelves(state.root.clone()), tr("正在更新 Shelf…")));
         }
     }
     fn select(&mut self, file: String, staged: bool, commit: Option<String>) {
         if self.busy {
             return;
         }
+        self.diff_selected.clear();
         self.conflict = None;
         self.diff_generation += 1;
         self.diff_loading = false;
@@ -835,7 +861,7 @@ impl Workbench {
             if let Some(root) = self.root() {
                 self.submit(
                     Job::FileView(root, "Resolve Conflicts".into(), Some(file)),
-                    "正在读取冲突的三个版本…",
+                    tr("正在读取冲突的三个版本…"),
                 );
             }
             return;
@@ -845,10 +871,11 @@ impl Workbench {
         self.highlighted.clear();
         self.patch.clear();
         if let Some(root) = self.root() {
-            self.submit(Job::Diff(root, file, staged, commit), "正在读取差异…");
+            self.submit(Job::Diff(root, file, staged, commit), tr("正在读取差异…"));
         }
     }
     fn display_diff(&mut self, file: String, patch: String, staged: bool, commit: Option<String>) {
+        self.diff_selected.clear();
         self.conflict = None;
         self.diff_generation += 1;
         self.diff_loading = false;
@@ -864,7 +891,7 @@ impl Workbench {
             self.rows.clear();
             self.highlighted.clear();
             self.unified_indices.clear();
-            self.patch = "此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。".into();
+            self.patch = tr("此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。").into();
             return;
         }
         self.rows.clear();
@@ -873,7 +900,7 @@ impl Workbench {
         self.diff_loading = true;
         self.followups.push_front((
             Job::Highlight(self.diff_generation, file, patch.clone()),
-            "正在准备代码高亮…",
+            tr("正在准备代码高亮…"),
         ));
         self.patch = patch;
         self.difference = 0;
@@ -936,7 +963,8 @@ impl Workbench {
                     self.force_expected = Some(expected);
                 }
                 Ok(Reply::Account(account)) => {
-                    self.hosting.account_message = format!("已验证账号：{}", account.username);
+                    self.hosting.account_message =
+                        tf("已验证账号：{0}", &[("0", format!("{}", account.username))]);
                     self.hosting.account = account.clone();
                     if let Some(root) = self.root() {
                         self.preferences.accounts.insert(root, account);
@@ -959,7 +987,7 @@ impl Workbench {
                     if let Some(detail) = &self.hosting.detail {
                         self.submit(
                             Job::Pull(self.hosting.account.clone(), detail.pull.number),
-                            "正在刷新评审…",
+                            tr("正在刷新评审…"),
                         );
                     } else {
                         self.load_pulls();
@@ -1037,67 +1065,124 @@ impl Workbench {
             self.log_files.clear();
             self.log_commit.clear();
             self.dialog = Some("Push Commits".into());
+            if !self.remote.is_empty() && !self.target.is_empty() {
+                if let Some(root) = self.root() {
+                    self.submit(
+                        Job::Preview(root, self.remote.clone(), self.target.clone()),
+                        tr("正在读取待推送提交…"),
+                    );
+                }
+            }
         }
     }
     fn toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar")
-            .exact_height(40.0)
+            .exact_height(48.0)
             .show(ctx, |ui| {
                 ui.horizontal_centered(|ui| {
-                    ui.strong("Git Workbench");
-                    ui.separator();
-                    ui.add_enabled_ui(!self.busy, |ui| {
+                    ui.add_enabled_ui(!self.busy && !self.modal_open(), |ui| {
                         self.git_menu(ui);
-                        egui::ComboBox::from_id_salt("project")
-                            .width(220.0)
-                            .selected_text(
-                                self.root()
-                                    .and_then(|p| {
-                                        p.file_name().map(|s| s.to_string_lossy().into_owned())
-                                    })
-                                    .unwrap_or("打开项目".into()),
-                            )
-                            .show_ui(ui, |ui| {
-                                for path in self.preferences.projects.clone() {
-                                    if ui
-                                        .selectable_label(
-                                            self.root().as_ref() == Some(&path),
-                                            path.to_string_lossy(),
-                                        )
-                                        .clicked()
-                                    {
-                                        self.submit(Job::Open(path), "正在切换项目…");
-                                    }
-                                }
-                            });
+                        ui.allocate_ui_with_layout(
+                            egui::vec2(220.0, 28.0),
+                            egui::Layout::left_to_right(egui::Align::Center),
+                            |ui| {
+                                ui.set_max_width(220.0);
+                                egui::ComboBox::from_id_salt("project")
+                                    .width(200.0)
+                                    .wrap_mode(egui::TextWrapMode::Truncate)
+                                    .selected_text(
+                                        self.root()
+                                            .and_then(|p| {
+                                                p.file_name()
+                                                    .map(|s| s.to_string_lossy().into_owned())
+                                            })
+                                            .unwrap_or(tr("打开项目").into()),
+                                    )
+                                    .show_ui(ui, |ui| {
+                                        for path in self.preferences.projects.clone() {
+                                            if ui
+                                                .selectable_label(
+                                                    self.root().as_ref() == Some(&path),
+                                                    path.to_string_lossy(),
+                                                )
+                                                .clicked()
+                                            {
+                                                self.submit(Job::Open(path), tr("正在切换项目…"));
+                                            }
+                                        }
+                                    });
+                            },
+                        );
                         if ui
-                            .button("打开…")
-                            .on_hover_text("Ctrl+O · 打开仓库或 Worktree")
+                            .button(tr("打开…"))
+                            .on_hover_text(tr("Ctrl+O · 打开仓库或 Worktree"))
                             .clicked()
                         {
-                            self.submit(Job::Pick, "请选择仓库目录");
+                            self.submit(Job::Pick, tr("请选择仓库目录"));
                         }
                         if let Some(state) = &self.state {
-                            ui.label(
-                                RichText::new(&state.branch)
-                                    .color(Color32::from_rgb(106, 171, 115)),
+                            let current = state.branch.clone();
+                            let branches = state.local_branches.clone();
+                            ui.menu_button(
+                                RichText::new(&current).color(Color32::from_rgb(223, 225, 229)),
+                                |ui| {
+                                    ui.set_min_width(260.0);
+                                    ui.strong(tr("Local Branches"));
+                                    egui::ScrollArea::vertical()
+                                        .max_height(320.0)
+                                        .show(ui, |ui| {
+                                            for branch in branches {
+                                                if ui
+                                                    .selectable_label(branch == current, &branch)
+                                                    .clicked()
+                                                {
+                                                    if branch != current {
+                                                        self.confirmation = Some((
+                                                            tf(
+                                                                "切换到分支 {branch}？",
+                                                                &[(
+                                                                    "branch",
+                                                                    format!("{}", branch),
+                                                                )],
+                                                            ),
+                                                            Action::Branch {
+                                                                name: branch,
+                                                                create: false,
+                                                            },
+                                                        ));
+                                                    }
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                    ui.separator();
+                                    if ui.button(tr("New Branch…")).clicked() {
+                                        self.field.clear();
+                                        self.dialog = Some("New Branch".into());
+                                        ui.close();
+                                    }
+                                },
                             );
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui.button("↑ Push").on_hover_text("Ctrl+Shift+K").clicked() {
+                            if ui
+                                .button(tr("↑ Push"))
+                                .on_hover_text("Ctrl+Shift+K")
+                                .clicked()
+                            {
                                 self.request_push();
                             }
-                            if ui.button("↓ Pull").clicked() {
+                            if ui.button(tr("↓ Pull")).clicked() {
                                 self.confirmation =
-                                    Some(("从上游拉取并快进当前分支？".into(), Action::Pull));
+                                    Some((tr("从上游拉取并快进当前分支？").into(), Action::Pull));
                             }
-                            if ui.button("↻ Fetch").clicked() {
+                            if ui.button(tr("↻ Fetch")).clicked() {
                                 if let Some(s) = &self.state {
                                     self.remote = s.remotes.first().cloned().unwrap_or_default();
                                     self.dialog = Some("Fetch".into());
                                 }
                             }
-                            if ui.button("刷新").on_hover_text("F5").clicked() {
+                            if ui.button(tr("刷新")).on_hover_text("F5").clicked() {
                                 self.refresh();
                             }
                         });
@@ -1137,16 +1222,16 @@ impl Workbench {
             header.response.context_menu(|ui| {
                 if ui
                     .button(if staged {
-                        "Unstage Directory"
+                        tr("Unstage Directory")
                     } else {
-                        "Stage Directory"
+                        tr("Stage Directory")
                     })
                     .clicked()
                 {
                     *request = Some(TreeAction::Stage(children.paths()));
                     ui.close();
                 }
-                if ui.button("在文件资源管理器中显示").clicked() {
+                if ui.button(tr("在文件资源管理器中显示")).clicked() {
                     *request = Some(TreeAction::Reveal(path.clone()));
                     ui.close();
                 }
@@ -1162,14 +1247,40 @@ impl Workbench {
                 'U' => Color32::from_rgb(222, 106, 102),
                 _ => Color32::from_rgb(112, 174, 255),
             };
+            let row =
+                egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), 26.0));
+            let selected = picked.paths.contains(path) || selected == Some(path);
+            if selected || ui.rect_contains_pointer(row) {
+                ui.painter().rect_filled(
+                    row,
+                    0.0,
+                    if selected {
+                        Color32::from_rgb(46, 67, 110)
+                    } else {
+                        Color32::from_rgb(57, 59, 64)
+                    },
+                );
+            }
             ui.horizontal(|ui| {
-                file_icon(ui, path);
+                ui.set_min_height(26.0);
+                let hit =
+                    egui::Rect::from_min_max(row.min, egui::pos2(row.right() - 32.0, row.bottom()));
                 let response = ui
-                    .selectable_label(
-                        picked.paths.contains(path) || selected == Some(path),
-                        RichText::new(name).color(color),
+                    .interact(
+                        hit,
+                        ui.make_persistent_id(("file-row", path)),
+                        egui::Sense::click(),
                     )
                     .on_hover_text(format!("{status}  {path}"));
+                file_icon(ui, path);
+                ui.allocate_ui_with_layout(
+                    egui::vec2((ui.available_width() - 36.0).max(20.0), 26.0),
+                    egui::Layout::left_to_right(egui::Align::Center),
+                    |ui| {
+                        ui.set_min_width(ui.available_width());
+                        ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
+                    },
+                );
                 if response.clicked() {
                     let modifiers = ui.input(|i| i.modifiers);
                     picked.click(path, modifiers.ctrl, modifiers.shift);
@@ -1179,17 +1290,17 @@ impl Workbench {
                     *request = Some(TreeAction::Focus(path.clone()));
                 }
                 response.context_menu(|ui| {
-                    if ui.button("Show Diff    Ctrl+D").clicked() {
+                    if ui.button(tr("Show Diff    Ctrl+D")).clicked() {
                         *request = Some(TreeAction::Focus(path.clone()));
                         ui.close();
                     }
                     if ui
                         .button(if *status == 'U' {
-                            "Mark Resolved…"
+                            tr("Mark Resolved…")
                         } else if staged {
-                            "Unstage · 取消暂存"
+                            tr("Unstage · 取消暂存")
                         } else {
-                            "Stage · 暂存"
+                            tr("Stage · 暂存")
                         })
                         .clicked()
                     {
@@ -1200,15 +1311,15 @@ impl Workbench {
                         }));
                         ui.close();
                     }
-                    if ui.button("在文件资源管理器中显示").clicked() {
+                    if ui.button(tr("在文件资源管理器中显示")).clicked() {
                         *request = Some(TreeAction::Reveal(path.clone()));
                         ui.close();
                     }
-                    if *status == '?' && ui.button("Add without Content").clicked() {
+                    if *status == '?' && ui.button(tr("Add without Content")).clicked() {
                         *request = Some(TreeAction::Advanced(Advanced::IntentToAdd(path.clone())));
                         ui.close();
                     }
-                    if ui.button("Stash Selected Files…").clicked() {
+                    if ui.button(tr("Stash Selected Files…")).clicked() {
                         *request = Some(TreeAction::Advanced(Advanced::StashFiles(
                             if picked.paths.contains(path) {
                                 picked.paths.iter().cloned().collect()
@@ -1218,24 +1329,24 @@ impl Workbench {
                         )));
                         ui.close();
                     }
-                    if ui.button("Show History").clicked() {
+                    if ui.button(tr("Show History")).clicked() {
                         *request = Some(TreeAction::Inspect(path.clone(), "File History".into()));
                         ui.close();
                     }
-                    if ui.button("Annotate / Blame").clicked() {
+                    if ui.button(tr("Annotate / Blame")).clicked() {
                         *request = Some(TreeAction::Inspect(path.clone(), "Annotate".into()));
                         ui.close();
                     }
-                    if ui.button("Rollback…").clicked() {
+                    if ui.button(tr("Rollback…")).clicked() {
                         *request = Some(TreeAction::Restore(path.clone()));
                         ui.close();
                     }
                     if *status == 'U' {
-                        if ui.button("Resolve: Accept Ours…").clicked() {
+                        if ui.button(tr("Resolve: Accept Ours…")).clicked() {
                             *request = Some(TreeAction::Resolve(path.clone(), "ours".into()));
                             ui.close();
                         }
-                        if ui.button("Resolve: Accept Theirs…").clicked() {
+                        if ui.button(tr("Resolve: Accept Theirs…")).clicked() {
                             *request = Some(TreeAction::Resolve(path.clone(), "theirs".into()));
                             ui.close();
                         }
@@ -1250,11 +1361,11 @@ impl Workbench {
                         "+"
                     })
                     .on_hover_text(if *status == 'U' {
-                        "解决冲突"
+                        tr("解决冲突")
                     } else if staged {
-                        "取消暂存"
+                        tr("取消暂存")
                     } else {
-                        "暂存"
+                        tr("暂存")
                     })
                     .clicked()
                 {
@@ -1269,12 +1380,13 @@ impl Workbench {
     }
     fn commit_panel(&mut self, ctx: &egui::Context) {
         egui::SidePanel::left("commit")
-            .default_width(300.0)
-            .width_range(220.0..=600.0)
+            .default_width(340.0)
+            .width_range(300.0..=600.0)
             .resizable(true)
             .show(ctx, |ui| {
+                if self.modal_open() { ui.disable(); }
                 ui.horizontal(|ui| {
-                    ui.strong("Commit");
+                    ui.strong(tr("Commit"));
                     if ui.small_button("−").clicked() {
                         self.commit_visible = false;
                     }
@@ -1282,20 +1394,24 @@ impl Workbench {
                 ui.separator();
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
-                        .hint_text("筛选文件…")
+                        .hint_text(tr("筛选文件…"))
+                        .margin(egui::vec2(7.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
                 ui.horizontal(|ui| {
-                    if ui.add_enabled(!self.busy, egui::Button::new("Stage All")).clicked() { self.mutate(Action::Stage { files:self.trees[1].paths().into_iter().chain(self.trees[2].paths()).collect(),unstage:false }); }
-                    if ui.add_enabled(!self.busy, egui::Button::new("Unstage All")).clicked() { self.mutate(Action::Stage { files:self.trees[0].paths(),unstage:true }); }
+                    if ui.add_enabled(!self.busy, egui::Button::new(tr("暂存全部"))).clicked() { self.mutate(Action::Stage { files:self.trees[1].paths().into_iter().chain(self.trees[2].paths()).collect(),unstage:false }); }
+                    if ui.add_enabled(!self.busy, egui::Button::new(tr("取消全部暂存"))).clicked() { self.mutate(Action::Stage { files:self.trees[0].paths(),unstage:true }); }
                 });
                 let mut request = None;
                 let mut selected_group = false;
                 egui::ScrollArea::vertical()
                     .id_salt("changes")
-                    .max_height((ui.available_height() - 180.0).max(80.0))
+                    .max_height((ui.available_height() - 226.0).max(40.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
+                        ui.spacing_mut().item_spacing.y = 1.0;
+                        ui.spacing_mut().interact_size.y = 24.0;
+                        ui.spacing_mut().button_padding = egui::vec2(4.0, 2.0);
                         ui.add_enabled_ui(!self.busy, |ui| {
                             for (group, label) in [(3, "Merge Conflicts"), (0, "Staged"), (1, "Unstaged"), (2, "Unversioned Files")]
                             {
@@ -1316,7 +1432,7 @@ impl Workbench {
                                         .count()
                                 });
                                 if group == 3 && count == 0 { continue; }
-                                egui::CollapsingHeader::new(format!("{label}  {count}"))
+                                egui::CollapsingHeader::new(format!("{}  {count}", tr(label)))
                                     .id_salt(group)
                                     .default_open(true)
                                     .show(ui, |ui| {
@@ -1387,10 +1503,10 @@ impl Workbench {
                     });
                 if let Some(request) = request {
                     match request {
-                        TreeAction::Advanced(action) => self.confirmation = Some(("对选中文件执行该 Git 操作？".into(), Action::Advanced(action))),
-                        TreeAction::Inspect(file,kind) => if let Some(root) = self.root() { self.submit(Job::FileView(root,kind,Some(file)),"正在读取文件历史…"); },
-                        TreeAction::Restore(file) => self.confirmation = Some((format!("丢弃 {file} 的未暂存修改，恢复为暂存区版本？"),Action::Advanced(Advanced::Restore(file)))),
-                        TreeAction::Resolve(file,side) => self.confirmation = Some((format!("使用 {side} 整个版本覆盖冲突文件 {file} 并标记已解决？变基时 ours 是目标分支，theirs 是正在重放的提交。"),Action::Advanced(Advanced::Resolve { file,side }))),
+                        TreeAction::Advanced(action) => self.confirmation = Some((tr("对选中文件执行该 Git 操作？").into(), Action::Advanced(action))),
+                        TreeAction::Inspect(file,kind) => if let Some(root) = self.root() { self.submit(Job::FileView(root,kind,Some(file)),tr("正在读取文件历史…")); },
+                        TreeAction::Restore(file) => self.confirmation = Some((tf("丢弃 {file} 的未暂存修改，恢复为暂存区版本？", &[("file", format!("{}", file))]),Action::Advanced(Advanced::Restore(file)))),
+                        TreeAction::Resolve(file,side) => self.confirmation = Some((tf("使用 {side} 整个版本覆盖冲突文件 {file} 并标记已解决？变基时 ours 是目标分支，theirs 是正在重放的提交。", &[("side", format!("{}", side)), ("file", format!("{}", file))]),Action::Advanced(Advanced::Resolve { file,side }))),
                         TreeAction::Select(file) => self.select(file, selected_group, None),
                         TreeAction::Focus(file) => {
                             self.focused_diff = true;
@@ -1399,23 +1515,23 @@ impl Workbench {
                         TreeAction::Stage(files) => {
                             let resolving = self.state.as_ref().is_some_and(|state| state.changes.iter().any(|change| change.conflict() && files.contains(&change.path)));
                             let action = Action::Stage { files, unstage: selected_group };
-                            if resolving { self.confirmation = Some(("已在外部完成冲突处理，将选中文件暂存并标记已解决？".into(), action)); }
+                            if resolving { self.confirmation = Some((tr("已在外部完成冲突处理，将选中文件暂存并标记已解决？").into(), action)); }
                             else { self.mutate(action); }
                         },
                         TreeAction::Reveal(file) => {
                             if let Some(root) = self.root() {
-                                self.submit(Job::Reveal(root, file), "正在定位文件…");
+                                self.submit(Job::Reveal(root, file), tr("正在定位文件…"));
                             }
                         }
                     }
                 }
                 ui.separator();
-                ui.label("Commit Message");
+                ui.label(tr("Commit Message"));
                 if let Some(root) = self.root() {
                     let draft = self.preferences.drafts.entry(root).or_default();
                     ui.add_sized(
                         [ui.available_width(), 90.0],
-                        egui::TextEdit::multiline(draft).hint_text("提交说明…"),
+                        egui::TextEdit::multiline(draft).hint_text(tr("提交说明…")),
                     );
                     let message = draft.clone();
                     let staged = self
@@ -1425,33 +1541,46 @@ impl Workbench {
                     let operation = self.state.as_ref().is_some_and(|state| state.operation);
                     let conflicts = self.state.as_ref().is_some_and(|state| state.changes.iter().any(git::Change::conflict));
                     if operation {
-                        if ui.add_enabled(!self.busy && !conflicts, egui::Button::new("Continue Operation…")).clicked() {
-                            self.confirmation = Some(("所有冲突已经解决，继续当前 Git 操作？".into(), Action::Advanced(Advanced::Continue)));
+                        if ui.add_enabled(!self.busy && !conflicts, egui::Button::new(tr("Continue Operation…"))).clicked() {
+                            self.confirmation = Some((tr("所有冲突已经解决，继续当前 Git 操作？").into(), Action::Advanced(Advanced::Continue)));
                         }
                         return;
                     }
                     ui.add_enabled_ui(!self.busy && !operation && !conflicts, |ui| {
-                        if ui.checkbox(&mut self.amend, "Amend").changed() && self.amend {
-                            if let Some(root) = self.root() { self.submit(Job::CommitMessage(root), "正在读取上次提交说明…"); }
+                        if ui.checkbox(&mut self.amend, tr("Amend")).changed() && self.amend {
+                            if let Some(root) = self.root() { self.submit(Job::CommitMessage(root), tr("正在读取上次提交说明…")); }
                         }
                         ui.horizontal(|ui| {
                             if ui
                                 .add_enabled(
                                     (staged || self.amend) && !message.trim().is_empty(),
-                                    egui::Button::new(if self.amend { "Amend Commit" } else { "Commit" })
-                                        .fill(Color32::from_rgb(53, 89, 155)),
+                                    egui::Button::new(if self.amend { tr("Amend Commit") } else { tr("Commit") }).min_size(egui::vec2(90.0, 30.0))
+                                        .fill(Color32::from_rgb(53, 116, 240)),
                                 )
                                 .clicked()
                             {
                                 self.commit_changes(message.clone(), false);
                             }
-                            if ui.add_enabled((staged || self.amend) && !message.trim().is_empty(), egui::Button::new("Commit and Push…")).clicked() { self.commit_changes(message.clone(), true); }
+                            if ui.add_enabled((staged || self.amend) && !message.trim().is_empty(), egui::Button::new(tr("Commit and Push…")).min_size(egui::vec2(150.0, 30.0))).clicked() { self.commit_changes(message.clone(), true); }
                         });
                     });
                 }
             });
     }
     fn commit_changes(&mut self, message: String, push: bool) {
+        if self.busy
+            || self.modal_open()
+            || self.dialog.is_some()
+            || self.confirmation.is_some()
+            || message.trim().is_empty()
+            || !self.state.as_ref().is_some_and(|state| {
+                !state.operation
+                    && !state.changes.iter().any(git::Change::conflict)
+                    && (self.amend || state.changes.iter().any(git::Change::staged))
+            })
+        {
+            return;
+        }
         self.push_after_commit = push;
         let action = if self.amend {
             Action::Advanced(Advanced::Amend(message))
@@ -1460,7 +1589,8 @@ impl Workbench {
         };
         if self.amend {
             self.confirmation = Some((
-                "Amend 将改写上一次提交，提交哈希会变化。已推送提交需要重新审阅后才能推送。".into(),
+                tr("Amend 将改写上一次提交，提交哈希会变化。已推送提交需要重新审阅后才能推送。")
+                    .into(),
                 action,
             ));
         } else {
@@ -1469,12 +1599,17 @@ impl Workbench {
     }
     fn log_panel(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::bottom("git")
-            .default_height(260.0)
-            .height_range(120.0..=600.0)
+            .default_height(230.0)
+            .height_range(150.0..=600.0)
             .resizable(true)
             .show(ctx, |ui| {
+                if self.modal_open() {
+                    ui.disable();
+                }
                 ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 0.0;
                     ui.strong("Git");
+                    ui.add_space(12.0);
                     for (i, name) in [
                         "Log",
                         "Branches",
@@ -1486,25 +1621,40 @@ impl Workbench {
                     .iter()
                     .enumerate()
                     {
-                        if ui.selectable_label(self.log_tab == i, *name).clicked() {
+                        if crate::appearance::tool_tab(ui, tr(name), self.log_tab == i).clicked() {
                             self.log_tab = i;
                             if i == 5 {
                                 if let Some(root) = self.root() {
-                                    self.submit(Job::Shelves(root), "正在读取 Shelf…");
+                                    self.submit(Job::Shelves(root), tr("正在读取 Shelf…"));
                                 }
                             }
                             if i == 3 {
                                 if let Some(root) = self.root() {
-                                    self.submit(Job::Trees(root), "正在读取 Worktree…");
+                                    self.submit(Job::Trees(root), tr("正在读取 Worktree…"));
                                 }
                             }
                         }
                     }
-                    if ui.small_button("−").clicked() {
-                        self.log_visible = false;
-                    }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new("−")
+                                    .frame(false)
+                                    .min_size(egui::vec2(28.0, 28.0)),
+                            )
+                            .on_hover_text(tr("Hide Tool Window"))
+                            .clicked()
+                        {
+                            self.log_visible = false;
+                        }
+                    });
                 });
-                ui.separator();
+                ui.painter().hline(
+                    ui.max_rect().x_range(),
+                    ui.cursor().top(),
+                    egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
+                );
+                ui.add_space(6.0);
                 ui.add_enabled_ui(!self.busy, |ui| match self.log_tab {
                     0 => self.log_content(ui),
                     1 => self.branches(ui),
@@ -1519,43 +1669,47 @@ impl Workbench {
         ui.horizontal(|ui| {
             ui.add(
                 egui::TextEdit::singleline(&mut self.log_filter.text)
-                    .hint_text("Text")
-                    .desired_width(160.0),
+                    .hint_text(tr("Text"))
+                    .desired_width(220.0)
+                    .margin(egui::vec2(6.0, 5.0)),
             );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_filter.author)
-                    .hint_text("User")
-                    .desired_width(100.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_filter.after)
-                    .hint_text("After · YYYY-MM-DD")
-                    .desired_width(140.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_filter.before)
-                    .hint_text("Before · YYYY-MM-DD")
-                    .desired_width(140.0),
-            );
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_filter.file)
-                    .hint_text("Path")
-                    .desired_width(150.0),
-            );
-            if ui.button("Filter").clicked() {
+            ui.menu_button(tr("User"), |ui| {
+                ui.set_min_width(240.0);
+                form_ui::field(ui, "Author", "", &mut self.log_filter.author);
+            });
+            ui.menu_button(tr("Date"), |ui| {
+                ui.set_min_width(240.0);
+                form_ui::field(
+                    ui,
+                    "After · YYYY-MM-DD",
+                    "YYYY-MM-DD",
+                    &mut self.log_filter.after,
+                );
+                form_ui::field(
+                    ui,
+                    "Before · YYYY-MM-DD",
+                    "YYYY-MM-DD",
+                    &mut self.log_filter.before,
+                );
+            });
+            ui.menu_button(tr("Path"), |ui| {
+                ui.set_min_width(300.0);
+                form_ui::field(ui, "Path", "", &mut self.log_filter.file);
+            });
+            if ui.button(tr("Filter")).clicked() {
                 if let Some(root) = self.root() {
                     self.submit(
                         Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                        "正在筛选日志…",
+                        tr("正在筛选日志…"),
                     );
                 }
             }
-            if ui.button("Clear").clicked() {
+            if ui.button(tr("Clear")).clicked() {
                 self.log_filter = git::HistoryFilter::default();
                 if let Some(root) = self.root() {
                     self.submit(
                         Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                        "正在读取日志…",
+                        tr("正在读取日志…"),
                     );
                 }
             }
@@ -1564,9 +1718,10 @@ impl Workbench {
             .default_width(170.0)
             .width_range(120.0..=400.0)
             .show_inside(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 let mut chosen = None;
                 if ui
-                    .selectable_label(self.log_ref == "--all", "All branches")
+                    .selectable_label(self.log_ref == "--all", tr("All branches"))
                     .clicked()
                 {
                     chosen = Some("--all".into());
@@ -1576,6 +1731,7 @@ impl Workbench {
                         for branch in &state.branches {
                             if ui
                                 .selectable_label(self.log_ref == *branch, branch)
+                                .on_hover_text(branch)
                                 .clicked()
                             {
                                 chosen = Some(branch.clone());
@@ -1588,7 +1744,7 @@ impl Workbench {
                     if let Some(root) = self.root() {
                         self.submit(
                             Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                            "正在筛选日志…",
+                            tr("正在筛选日志…"),
                         );
                     }
                 }
@@ -1596,8 +1752,10 @@ impl Workbench {
         egui::SidePanel::right("log-files")
             .default_width(230.0)
             .show_inside(ui, |ui| {
+                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
                 ui.label(
-                    RichText::new(self.log_commit.get(..8).unwrap_or("Changed Files")).color(MUTED),
+                    RichText::new(self.log_commit.get(..8).unwrap_or(tr("Changed Files")))
+                        .color(MUTED),
                 );
                 let mut file = None;
                 egui::ScrollArea::vertical().show(ui, |ui| {
@@ -1626,44 +1784,89 @@ impl Workbench {
         egui::CentralPanel::default()
             .frame(egui::Frame::NONE)
             .show_inside(ui, |ui| {
-                egui::ScrollArea::vertical()
-                    .id_salt("log-rows")
-                    .auto_shrink([false, false])
-                    .show_rows(ui, 22.0, self.log.len(), |ui, range| {
-                        for index in range {
-                            let commit = self.log[index].clone();
-                            ui.horizontal(|ui| {
-                                let graph_width =
-                                    self.graph.iter().map(|r| r.width).max().unwrap_or(1);
-                                if let Some(row) = self.graph.get(index) {
-                                    crate::graph::draw(ui, row, graph_width);
-                                }
-                                let text = format!(
-                                    "{}  {}",
-                                    commit.hash.get(..8).unwrap_or(&commit.hash),
-                                    commit.subject
-                                );
-                                let response = ui
-                                    .selectable_label(self.log_commit == commit.hash, text)
-                                    .on_hover_text(format!(
-                                        "{} · {}\n{}",
-                                        commit.author, commit.date, commit.refs
-                                    ));
-                                if response.clicked() {
-                                    selected = Some(commit.hash.clone());
-                                }
-                                response.context_menu(|ui| self.commit_menu(ui, &commit.hash));
-                                if !commit.refs.is_empty() {
-                                    ui.label(
-                                        RichText::new(&commit.refs)
-                                            .small()
-                                            .color(Color32::from_rgb(106, 171, 115)),
-                                    );
-                                }
+                let graph_width = self.graph.iter().map(|row| row.width).max().unwrap_or(1);
+                let table_height = (ui.available_height() - 38.0).max(60.0);
+                egui_extras::TableBuilder::new(ui)
+                    .id_salt("commit-history-table")
+                    .sense(egui::Sense::click())
+                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
+                    .max_scroll_height(table_height)
+                    .column(egui_extras::Column::exact(
+                        (graph_width as f32 * 16.0 + 12.0).max(32.0),
+                    ))
+                    .column(egui_extras::Column::remainder().at_least(100.0).clip(true))
+                    .column(
+                        egui_extras::Column::initial(100.0)
+                            .range(60.0..=180.0)
+                            .clip(true),
+                    )
+                    .column(egui_extras::Column::exact(72.0))
+                    .column(egui_extras::Column::exact(122.0))
+                    .header(26.0, |mut header| {
+                        for title in ["", "Commit", "Author", "Hash", "Date"] {
+                            header.col(|ui| {
+                                ui.label(RichText::new(tr(title)).color(MUTED));
                             });
                         }
+                    })
+                    .body(|body| {
+                        body.rows(26.0, self.log.len(), |mut row| {
+                            let index = row.index();
+                            let commit = self.log[index].clone();
+                            row.set_selected(self.log_commit == commit.hash);
+                            row.col(|ui| {
+                                if let Some(graph) = self.graph.get(index) {
+                                    crate::graph::draw(ui, graph, graph_width);
+                                }
+                            });
+                            row.col(|ui| {
+                                if !commit.refs.is_empty() {
+                                    ui.add_sized(
+                                        egui::vec2((ui.available_width() * 0.35).min(160.0), 24.0),
+                                        egui::Label::new(
+                                            RichText::new(&commit.refs)
+                                                .small()
+                                                .color(Color32::from_rgb(115, 189, 121)),
+                                        )
+                                        .truncate(),
+                                    )
+                                    .on_hover_text(&commit.refs);
+                                }
+                                ui.add(egui::Label::new(&commit.subject).truncate())
+                                    .on_hover_text(&commit.subject);
+                            });
+                            row.col(|ui| {
+                                ui.add(egui::Label::new(&commit.author).truncate())
+                                    .on_hover_text(&commit.author);
+                            });
+                            row.col(|ui| {
+                                ui.label(
+                                    RichText::new(commit.hash.get(..8).unwrap_or(&commit.hash))
+                                        .monospace()
+                                        .color(MUTED),
+                                );
+                            });
+                            row.col(|ui| {
+                                ui.add(
+                                    egui::Label::new(
+                                        RichText::new(
+                                            commit.date.get(..16).unwrap_or(&commit.date),
+                                        )
+                                        .small()
+                                        .color(MUTED),
+                                    )
+                                    .truncate(),
+                                )
+                                .on_hover_text(&commit.date);
+                            });
+                            let response = row.response();
+                            if response.clicked() {
+                                selected = Some(commit.hash.clone());
+                            }
+                            response.context_menu(|ui| self.commit_menu(ui, &commit.hash));
+                        });
                     });
-                if ui.small_button("加载更多提交").clicked() {
+                if ui.small_button(tr("加载更多提交")).clicked() {
                     if let Some(root) = self.root() {
                         self.submit(
                             Job::History(
@@ -1672,7 +1875,7 @@ impl Workbench {
                                 self.log.len(),
                                 self.log_filter.clone(),
                             ),
-                            "正在读取更多日志…",
+                            tr("正在读取更多日志…"),
                         );
                     }
                 }
@@ -1680,12 +1883,12 @@ impl Workbench {
         if let Some(commit) = selected {
             if let Some(root) = self.root() {
                 self.log_files.clear();
-                self.submit(Job::Files(root, commit), "正在读取提交文件…");
+                self.submit(Job::Files(root, commit), tr("正在读取提交文件…"));
             }
         }
     }
     fn branches(&mut self, ui: &mut egui::Ui) {
-        if ui.button("+ New Branch").clicked() {
+        if ui.button(tr("+ New Branch")).clicked() {
             self.field.clear();
             self.dialog = Some("New Branch".into());
         }
@@ -1702,7 +1905,7 @@ impl Workbench {
         }
         egui::ScrollArea::vertical().show(ui, |ui| {
             for (label, tree, is_local) in [("Local", &local, true), ("Remote", &remote, false)] {
-                egui::CollapsingHeader::new(label)
+                egui::CollapsingHeader::new(tr(label))
                     .default_open(true)
                     .show(ui, |ui| self.branch_tree(ui, tree, label, is_local));
             }
@@ -1733,7 +1936,7 @@ impl Workbench {
             if response.double_clicked() {
                 if local {
                     self.confirmation = Some((
-                        format!("切换到本地分支 {name}？"),
+                        tf("切换到本地分支 {name}？", &[("name", format!("{}", name))]),
                         Action::Branch {
                             name: name.clone(),
                             create: false,
@@ -1748,13 +1951,14 @@ impl Workbench {
         }
     }
     fn stashes(&mut self, ui: &mut egui::Ui) {
-        if ui.button("Clear Stashes…").clicked() {
+        if ui.button(tr("Clear Stashes…")).clicked() {
             self.confirmation = Some((
-                "删除当前仓库的全部 Stash？不会修改工作文件，此操作不能从 Stash 列表撤销。".into(),
+                tr("删除当前仓库的全部 Stash？不会修改工作文件，此操作不能从 Stash 列表撤销。")
+                    .into(),
                 Action::Advanced(Advanced::StashClear),
             ));
         }
-        if ui.button("Stash Changes…").clicked() {
+        if ui.button(tr("Stash Changes…")).clicked() {
             self.field = "WIP".into();
             self.dialog = Some("Stash Changes".into());
         }
@@ -1767,37 +1971,49 @@ impl Workbench {
             for (reference, hash, message) in stashes {
                 ui.horizontal(|ui| {
                     ui.label(format!("{reference}  {message}"));
-                    if ui.small_button("View Changes").clicked() {
+                    if ui.small_button(tr("View Changes")).clicked() {
                         if let Some(root) = self.root() {
                             self.submit(
                                 Job::Compare(root, format!("{hash}^1"), hash.clone()),
-                                "正在读取 Stash 差异…",
+                                tr("正在读取 Stash 差异…"),
                             );
                         }
                     }
-                    if ui.small_button("Unstash as…").clicked() {
+                    if ui.small_button(tr("Unstash as…")).clicked() {
                         self.field.clear();
                         self.path_field = reference.clone();
                         self.dialog = Some("Git: Stash as Branch".into());
                     }
-                    if ui.small_button("Apply").clicked() {
+                    if ui.small_button(tr("Apply")).clicked() {
                         self.confirmation = Some((
-                            format!("应用 {reference}？保留该 Stash。"),
+                            tf(
+                                "应用 {reference}？保留该 Stash。",
+                                &[("reference", format!("{}", reference))],
+                            ),
                             Action::StashApply(hash.clone()),
                         ));
                     }
-                    if ui.small_button("Drop…").clicked() {
+                    if ui.small_button(tr("Drop…")).clicked() {
                         self.confirmation = Some((
-                            format!("删除 {reference}：{message}？此操作不可撤销。"),
+                            tf(
+                                "删除 {reference}：{message}？此操作不可撤销。",
+                                &[
+                                    ("reference", format!("{}", reference)),
+                                    ("message", format!("{}", message)),
+                                ],
+                            ),
                             Action::StashDrop {
                                 reference: reference.clone(),
                                 hash: hash.clone(),
                             },
                         ));
                     }
-                    if ui.small_button("Pop…").clicked() {
+                    if ui.small_button(tr("Pop…")).clicked() {
                         self.confirmation = Some((
-                            format!("应用 {reference}，成功后删除记录？"),
+                            tf(
+                                "应用 {reference}，成功后删除记录？",
+                                &[("reference", format!("{}", reference))],
+                            ),
                             Action::Advanced(Advanced::StashPop { reference, hash }),
                         ));
                     }
@@ -1806,7 +2022,7 @@ impl Workbench {
         });
     }
     fn worktree_content(&mut self, ui: &mut egui::Ui) {
-        if ui.button("+ New Worktree…").clicked() {
+        if ui.button(tr("+ New Worktree…")).clicked() {
             self.field.clear();
             self.path_field.clear();
             self.form_option = 0;
@@ -1817,18 +2033,26 @@ impl Workbench {
             for (index, item) in trees.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.label(format!("{}   {}", item.branch, item.path.display()));
-                    if ui.small_button("打开").clicked() {
-                        self.submit(Job::Open(item.path.clone()), "正在打开 Worktree…");
+                    if ui.small_button(tr("打开")).clicked() {
+                        self.submit(Job::Open(item.path.clone()), tr("正在打开 Worktree…"));
                     }
                     if index > 0
                         && ui
-                            .small_button(if item.locked { "Unlock" } else { "Lock" })
+                            .small_button(if item.locked {
+                                tr("Unlock")
+                            } else {
+                                tr("Lock")
+                            })
                             .clicked()
                     {
                         self.confirmation = Some((
                             format!(
                                 "{} {}？",
-                                if item.locked { "解锁" } else { "锁定" },
+                                if item.locked {
+                                    tr("解锁")
+                                } else {
+                                    tr("锁定")
+                                },
                                 item.path.display()
                             ),
                             Action::Advanced(Advanced::WorktreeLock {
@@ -1839,7 +2063,7 @@ impl Workbench {
                     }
                     if index > 0
                         && self.root().as_ref() != Some(&item.path)
-                        && ui.small_button("Move…").clicked()
+                        && ui.small_button(tr("Move…")).clicked()
                     {
                         self.field = item.path.to_string_lossy().into();
                         self.path_field.clear();
@@ -1847,12 +2071,12 @@ impl Workbench {
                     }
                     if index > 0
                         && self.root().as_ref() != Some(&item.path)
-                        && ui.small_button("移除…").clicked()
+                        && ui.small_button(tr("移除…")).clicked()
                     {
                         self.confirmation = Some((
-                            format!(
-                                "移除工作目录 {}？仅允许干净工作树，保留分支。",
-                                item.path.display()
+                            tf(
+                                "移除工作目录 {0}？仅允许干净工作树，保留分支。",
+                                &[("0", format!("{}", item.path.display()))],
                             ),
                             Action::WorktreeRemove(item.path.clone()),
                         ));
@@ -1864,7 +2088,8 @@ impl Workbench {
     fn dialogs(&mut self, ctx: &egui::Context) {
         if let Some((title, text)) = self.information.clone() {
             let mut open = true;
-            egui::Window::new(title)
+            egui::Window::new(tr(&title))
+                .id(egui::Id::new(&title))
                 .open(&mut open)
                 .default_size([850.0, 500.0])
                 .show(ctx, |ui| {
@@ -1877,24 +2102,25 @@ impl Workbench {
             }
         }
         if let Some((description, action)) = self.confirmation.clone() {
-            egui::Window::new("确认 Git 操作")
-                .collapsible(false)
-                .resizable(false)
-                .show(ctx, |ui| {
-                    ui.label(description);
-                    ui.horizontal(|ui| {
-                        if ui
-                            .add_enabled(!self.busy, egui::Button::new("确认"))
-                            .clicked()
-                        {
-                            self.confirmation = None;
-                            self.mutate(action);
-                        }
-                        if ui.button("取消").clicked() {
-                            self.confirmation = None;
-                        }
-                    });
+            egui::Modal::new(egui::Id::new("confirm-git-operation")).show(ctx, |ui| {
+                ui.set_width(480.0);
+                ui.heading(tr("确认 Git 操作"));
+                ui.add_space(10.0);
+                ui.label(description);
+                ui.add_space(16.0);
+                ui.horizontal(|ui| {
+                    if ui
+                        .add_enabled(!self.busy, egui::Button::new(tr("确认")))
+                        .clicked()
+                    {
+                        self.confirmation = None;
+                        self.mutate(action);
+                    }
+                    if ui.button(tr("取消")).clicked() {
+                        self.confirmation = None;
+                    }
                 });
+            });
         }
         let Some(title) = self.dialog.clone() else {
             return;
@@ -1915,14 +2141,19 @@ impl Workbench {
             return;
         }
         let mut open = true;
-        egui::Window::new(&title)
+        let mut close = false;
+        egui::Window::new(tr(&title))
+            .id(egui::Id::new(&title))
             .open(&mut open)
             .collapsible(false)
             .default_width(620.0)
+            .min_size([500.0, 200.0])
+            .default_pos(ctx.content_rect().center() - egui::vec2(310.0, 140.0))
             .show(ctx, |ui| {
-                ui.add_enabled_ui(!self.busy, |ui| {
+                ui.add_enabled_ui(!self.busy && self.confirmation.is_none(), |ui| {
                     if title == "Fetch" {
-                        egui::ComboBox::from_label("Remote")
+                        ui.label(tr("Remote"));
+                        egui::ComboBox::from_label(tr("Remote"))
                             .selected_text(&self.remote)
                             .show_ui(ui, |ui| {
                                 if let Some(state) = &self.state {
@@ -1935,23 +2166,52 @@ impl Workbench {
                                     }
                                 }
                             });
-                        if ui.button("Fetch").clicked() {
-                            self.mutate(Action::Fetch(self.remote.clone()));
+                        match form_ui::footer(ui, "Fetch", !self.remote.is_empty()) {
+                            form_ui::FormAction::Submit => {
+                                self.mutate(Action::Fetch(self.remote.clone()));
+                                close = true;
+                            }
+                            form_ui::FormAction::Cancel => close = true,
+                            form_ui::FormAction::None => {}
                         }
                     } else {
-                        ui.label(if title == "Stash Changes" {
+                        let label = if title == "Stash Changes" {
                             "Message"
                         } else {
                             "Branch name"
-                        });
-                        ui.text_edit_singleline(&mut self.field);
+                        };
+                        form_ui::field(ui, label, "", &mut self.field);
                         if title == "New Worktree" {
-                            ui.label("新工作目录（绝对路径）");
-                            ui.text_edit_singleline(&mut self.path_field);
-                            ui.radio_value(&mut self.form_option, 0, "Create new branch");
-                            ui.radio_value(&mut self.form_option, 1, "Use existing branch");
+                            form_ui::field(
+                                ui,
+                                tr("新工作目录（绝对路径）"),
+                                "",
+                                &mut self.path_field,
+                            );
+                            ui.radio_value(&mut self.form_option, 0, tr("Create new branch"));
+                            ui.radio_value(&mut self.form_option, 1, tr("Use existing branch"));
                         }
-                        if ui.button("确定").clicked() {
+                        let valid = (title == "Stash Changes" || !self.field.trim().is_empty())
+                            && (title != "New Worktree"
+                                || PathBuf::from(&self.path_field).is_absolute());
+                        if !valid {
+                            ui.label(
+                                RichText::new(tr("请填写必填项；工作目录需要使用绝对路径。"))
+                                    .small()
+                                    .color(MUTED),
+                            );
+                        }
+                        let action = form_ui::footer(
+                            ui,
+                            if title == "Stash Changes" {
+                                "Stash Changes"
+                            } else {
+                                "Create"
+                            },
+                            valid,
+                        );
+                        close = action == form_ui::FormAction::Cancel;
+                        if action == form_ui::FormAction::Submit {
                             let action = match title.as_str() {
                                 "New Branch" => Action::Branch {
                                     name: self.field.clone(),
@@ -1965,11 +2225,12 @@ impl Workbench {
                                 _ => Action::StashSave(self.field.clone()),
                             };
                             self.mutate(action);
+                            close = true;
                         }
                     }
                 });
             });
-        if !open {
+        if !open || close {
             self.dialog = None;
         }
     }
@@ -1986,8 +2247,22 @@ enum TreeAction {
     Reveal(String),
 }
 fn file_icon(ui: &mut egui::Ui, path: &str) {
-    let image = match path.rsplit('.').next().unwrap_or("") {
-        "ts" | "tsx" | "js" | "jsx" => {
+    let extension = path.rsplit('.').next().unwrap_or("");
+    if matches!(extension, "ts" | "tsx") {
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(16.0, 16.0), egui::Sense::hover());
+        ui.painter()
+            .rect_filled(rect, 2.0, Color32::from_rgb(49, 120, 198));
+        ui.painter().text(
+            rect.center(),
+            egui::Align2::CENTER_CENTER,
+            if extension == "tsx" { "TSX" } else { "TS" },
+            FontId::monospace(if extension == "tsx" { 8.0 } else { 10.0 }),
+            Color32::WHITE,
+        );
+        return;
+    }
+    let image = match extension {
+        "js" | "jsx" => {
             egui::include_image!("assets/jetbrains/javaScript_dark.svg")
         }
         "kt" | "kts" => egui::include_image!("assets/jetbrains/kotlin_dark.svg"),
@@ -2022,7 +2297,16 @@ fn file_icon(ui: &mut egui::Ui, path: &str) {
 
 impl eframe::App for Workbench {
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
-        ctx.set_theme(egui::Theme::Dark);
+        if !self.window_checked {
+            if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
+                if rect.width() < 1000.0 || rect.height() < 680.0 {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
+                        1360.0, 900.0,
+                    )));
+                }
+                self.window_checked = true;
+            }
+        }
         self.receive();
         let focused = ctx.input(|input| input.focused);
         if focused
@@ -2030,6 +2314,7 @@ impl eframe::App for Workbench {
             && !self.busy
             && self.dialog.is_none()
             && self.confirmation.is_none()
+            && !self.modal_open()
             && self.last_refresh.elapsed() > Duration::from_secs(3)
         {
             self.refresh();
@@ -2042,38 +2327,43 @@ impl eframe::App for Workbench {
                 self.error = previous_error;
             }
         }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::O)) {
-            self.submit(Job::Pick, "请选择仓库目录");
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F5)) {
-            self.refresh();
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Num0)) {
-            self.commit_visible = !self.commit_visible;
-            self.focused_diff = false;
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
-            self.commit_visible = true;
-            self.focused_diff = false;
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Num9)) {
-            self.log_visible = !self.log_visible;
-            self.focused_diff = false;
-        }
-        if ctx.input_mut(|i| {
-            i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::K)
-        }) {
-            self.request_push();
-        }
-        if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::D)) {
-            self.focused_diff = true;
+        if !self.modal_open() {
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::O)) {
+                self.submit(Job::Pick, tr("请选择仓库目录"));
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F5)) {
+                self.refresh();
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Num0)) {
+                self.commit_visible = !self.commit_visible;
+                self.focused_diff = false;
+            }
+            if ctx.input_mut(|i| {
+                i.consume_key(egui::Modifiers::CTRL | egui::Modifiers::SHIFT, egui::Key::K)
+            }) {
+                self.request_push();
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::K)) {
+                self.commit_visible = true;
+                self.focused_diff = false;
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::ALT, egui::Key::Num9)) {
+                self.log_visible = !self.log_visible;
+                self.focused_diff = false;
+            }
+            if ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::D)) {
+                self.focused_diff = true;
+            }
         }
         if ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape)) {
             self.focused_diff = false;
             self.dialog = None;
             self.confirmation = None;
+            self.hosting.accounts_open = false;
+            self.hosting.create_open = false;
+            self.hosting.confirmation = None;
         }
-        if self.dialog.is_none()
+        if !self.modal_open()
             && ctx.input_mut(|i| i.consume_key(egui::Modifiers::CTRL, egui::Key::Enter))
         {
             if let Some(root) = self.root() {
@@ -2084,24 +2374,63 @@ impl eframe::App for Workbench {
         }
         self.toolbar(ctx);
         egui::TopBottomPanel::bottom("status")
-            .exact_height(26.0)
+            .exact_height(28.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(8, 0)),
+            )
             .show(ctx, |ui| {
-                ui.horizontal(|ui| {
+                ui.spacing_mut().interact_size.y = 20.0;
+                ui.spacing_mut().button_padding = egui::vec2(6.0, 2.0);
+                ui.horizontal_centered(|ui| {
                     if self.busy {
-                        ui.spinner();
+                        ui.add(egui::Spinner::new().size(16.0));
                     }
-                    ui.label(&self.message);
+                    ui.label(tr(&self.message));
                     if let Some(state) = &self.state {
                         ui.separator();
-                        ui.label(format!("{} 个改动 · {}", state.changes.len(), state.branch));
+                        ui.label(tf(
+                            "{0} 个改动 · {1}",
+                            &[
+                                ("0", format!("{}", state.changes.len())),
+                                ("1", format!("{}", state.branch)),
+                            ],
+                        ));
                     }
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        ui.menu_button(tr("Language"), |ui| {
+                            for (language, label) in [
+                                (Language::System, tr("Follow System")),
+                                (Language::Chinese, "简体中文"),
+                                (Language::English, "English"),
+                            ] {
+                                if ui
+                                    .selectable_value(
+                                        &mut self.preferences.language,
+                                        language,
+                                        label,
+                                    )
+                                    .changed()
+                                {
+                                    crate::i18n::set_language(language);
+                                    if !self.busy && self.error.is_empty() {
+                                        self.message = "就绪".into();
+                                    }
+                                    self.save_preferences = true;
+                                    ctx.request_repaint();
+                                    ui.close();
+                                }
+                            }
+                        });
+                    });
                 });
             });
         if !self.error.is_empty() {
             egui::TopBottomPanel::top("error").show(ctx, |ui| {
                 ui.horizontal_wrapped(|ui| {
                     ui.colored_label(Color32::from_rgb(247, 84, 100), &self.error);
-                    if ui.button("刷新").clicked() {
+                    if ui.button(tr("刷新")).clicked() {
                         self.refresh();
                     }
                     if ui.button("×").clicked() {
@@ -2110,54 +2439,61 @@ impl eframe::App for Workbench {
                 });
             });
         }
-        egui::SidePanel::left("tools")
-            .exact_width(42.0)
-            .resizable(false)
-            .show(ctx, |ui| {
-                if ui
-                    .add(
-                        egui::Button::image(
-                            egui::Image::new(egui::include_image!(
-                                "assets/jetbrains/tool_commit.svg"
-                            ))
-                            .fit_to_exact_size(egui::vec2(20.0, 20.0)),
-                        )
-                        .selected(self.commit_visible)
-                        .min_size(egui::vec2(30.0, 32.0)),
-                    )
-                    .on_hover_text("Commit · Alt+0")
-                    .clicked()
-                {
-                    self.commit_visible = !self.commit_visible;
-                    self.focused_diff = false;
-                }
-                ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+        if self.state.is_none() {
+            self.welcome(ctx);
+        } else {
+            egui::SidePanel::left("tools")
+                .exact_width(48.0)
+                .frame(egui::Frame::new().fill(PANEL).inner_margin(6))
+                .resizable(false)
+                .show(ctx, |ui| {
+                    ui.spacing_mut().button_padding = egui::vec2(4.0, 4.0);
+                    ui.visuals_mut().selection.bg_fill = Color32::from_rgb(53, 116, 240);
                     if ui
                         .add(
                             egui::Button::image(
                                 egui::Image::new(egui::include_image!(
-                                    "assets/jetbrains/tool_vcs.svg"
+                                    "assets/jetbrains/tool_commit.svg"
                                 ))
                                 .fit_to_exact_size(egui::vec2(20.0, 20.0)),
                             )
-                            .selected(self.log_visible)
-                            .min_size(egui::vec2(30.0, 32.0)),
+                            .selected(self.commit_visible)
+                            .min_size(egui::vec2(36.0, 36.0)),
                         )
-                        .on_hover_text("Git · Alt+9")
+                        .on_hover_text(tr("Commit · Alt+0"))
                         .clicked()
                     {
-                        self.log_visible = !self.log_visible;
+                        self.commit_visible = !self.commit_visible;
                         self.focused_diff = false;
                     }
+                    ui.with_layout(egui::Layout::bottom_up(egui::Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::image(
+                                    egui::Image::new(egui::include_image!(
+                                        "assets/jetbrains/tool_vcs.svg"
+                                    ))
+                                    .fit_to_exact_size(egui::vec2(20.0, 20.0)),
+                                )
+                                .selected(self.log_visible)
+                                .min_size(egui::vec2(36.0, 36.0)),
+                            )
+                            .on_hover_text("Git · Alt+9")
+                            .clicked()
+                        {
+                            self.log_visible = !self.log_visible;
+                            self.focused_diff = false;
+                        }
+                    });
                 });
-            });
-        if !self.focused_diff && self.log_visible {
-            self.log_panel(ctx);
+            if !self.focused_diff && self.log_visible {
+                self.log_panel(ctx);
+            }
+            if !self.focused_diff && self.commit_visible {
+                self.commit_panel(ctx);
+            }
+            self.diff_panel(ctx);
         }
-        if !self.focused_diff && self.commit_visible {
-            self.commit_panel(ctx);
-        }
-        self.diff_panel(ctx);
         self.dialogs(ctx);
         self.hosting_dialogs(ctx);
         if self.save_preferences && !std::env::args().any(|argument| argument == "--smoke") {
@@ -2170,7 +2506,7 @@ impl eframe::App for Workbench {
         self.file_history_windows(ctx);
         if self.diff_window {
             let mut open = true;
-            egui::Window::new("Diff Preview")
+            egui::Window::new(tr("Diff Preview"))
                 .open(&mut open)
                 .default_size([1120.0, 650.0])
                 .show(ctx, |ui| self.diff_content(ui, ctx));
@@ -2200,9 +2536,26 @@ impl eframe::App for Workbench {
                         if let Some(root) = self.root() {
                             self.submit(
                                 Job::Preview(root, self.remote.clone(), self.target.clone()),
-                                "正在读取推送预览…",
+                                tr("正在读取推送预览…"),
                             );
                         }
+                    }
+                    Ok("Selection") => {
+                        self.diff_selected = self
+                            .rows
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, row)| matches!(row.kind, 'M' | '+' | '-'))
+                            .take(1)
+                            .map(|(index, _)| index)
+                            .collect();
+                    }
+                    Ok("Accounts") => self.hosting.accounts_open = true,
+                    Ok("Clone") => self.form("Clone", ""),
+                    Ok("NewWorktree") => {
+                        self.dialog = Some("New Worktree".into());
+                        self.field.clear();
+                        self.path_field.clear();
                     }
                     Ok("Conflict") => {
                         if let Some(choice) = self.conflict_choices.first_mut() {

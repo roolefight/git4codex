@@ -25,7 +25,7 @@ pub(super) fn lines(
                 &format!("{number:>5}  "),
                 0.0,
                 egui::TextFormat {
-                    font_id: FontId::monospace(13.0),
+                    font_id: FontId::monospace(14.0),
                     color: MUTED,
                     ..Default::default()
                 },
@@ -51,7 +51,7 @@ pub(super) fn lines(
                             &token[pair[0] - offset..pair[1] - offset],
                             0.0,
                             egui::TextFormat {
-                                font_id: FontId::monospace(13.0),
+                                font_id: FontId::monospace(14.0),
                                 color: Color32::from_rgb(
                                     style.foreground.r,
                                     style.foreground.g,
@@ -74,7 +74,7 @@ pub(super) fn lines(
                     text,
                     0.0,
                     egui::TextFormat {
-                        font_id: FontId::monospace(13.0),
+                        font_id: FontId::monospace(14.0),
                         color: Color32::from_rgb(188, 190, 196),
                         ..Default::default()
                     },

@@ -1,7 +1,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+mod appearance;
 mod git;
 mod graph;
 mod hosting;
+mod i18n;
 mod inline_diff;
 mod ui;
 
@@ -26,15 +28,27 @@ fn main() -> eframe::Result {
         }
         return Ok(());
     }
+    let smoke = arguments.iter().any(|arg| arg == "--smoke");
+    let size = if smoke && std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("Narrow") {
+        [1080.0, 720.0]
+    } else {
+        [1360.0, 900.0]
+    };
     eframe::run_native(
-        "Git Workbench",
+        "GITFROMIDEA",
         eframe::NativeOptions {
             persist_window: !arguments.iter().any(|arg| arg == "--smoke"),
             persistence_path: std::env::var_os("GIT_WORKBENCH_CAPTURE")
                 .map(|path| std::path::PathBuf::from(path).with_extension("state.ron")),
             viewport: eframe::egui::ViewportBuilder::default()
-                .with_inner_size([1360.0, 900.0])
-                .with_min_inner_size([900.0, 600.0])
+                .with_icon(
+                    eframe::icon_data::from_png_bytes(include_bytes!("assets/app.png"))
+                        .expect("Bundled app icon"),
+                )
+                .with_inner_size(size)
+                .with_min_inner_size([1000.0, 680.0])
+                .with_maximized(!arguments.iter().any(|arg| arg == "--smoke"))
+                // Keep existing projects, review drafts and window preferences.
                 .with_app_id("git-workbench-desktop"),
             renderer: eframe::Renderer::Glow,
             ..Default::default()

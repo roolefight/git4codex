@@ -1133,8 +1133,8 @@ dependencies = [
 ]
 
 [[package]]
-name = "git-workbench"
-version = "0.8.1"
+name = "gitfromidea"
+version = "0.9.0"
 dependencies = [
  "eframe",
  "egui_extras",

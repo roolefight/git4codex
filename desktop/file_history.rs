@@ -33,7 +33,7 @@ pub fn file_history(root: &Path, file: &str) -> Result<Vec<FileRevision>> {
     {
         let fields: Vec<_> = record.splitn(5, '\0').collect();
         if fields.len() != 5 {
-            return Err("文件历史格式无效。".into());
+            return Err(tr("文件历史格式无效。").into());
         }
         oid(fields[0])?;
         revisions.push(FileRevision {
@@ -52,7 +52,7 @@ pub fn file_history(root: &Path, file: &str) -> Result<Vec<FileRevision>> {
             let status = entries[index].trim_start_matches('\n');
             if status.starts_with(['R', 'C']) {
                 if index + 2 >= entries.len() {
-                    return Err("重命名历史格式无效。".into());
+                    return Err(tr("重命名历史格式无效。").into());
                 }
                 if entries[index + 2] == path {
                     path = entries[index + 1].into();
@@ -85,15 +85,15 @@ pub fn annotate(root: &Path, file: &str) -> Result<Vec<Annotation>> {
     while let Some(header) = lines.next() {
         let columns: Vec<_> = header.split_whitespace().collect();
         if columns.len() < 3 {
-            return Err("Blame 头格式无效。".into());
+            return Err(tr("Blame 头格式无效。").into());
         }
         oid(columns[0])?;
         let mut entry = Annotation {
             hash: columns[0].into(),
             author: String::new(),
             subject: String::new(),
-            line: columns[2].parse().map_err(|_| "Blame 行号无效。")?,
-            original_line: columns[1].parse().map_err(|_| "Blame 原始行号无效。")?,
+            line: columns[2].parse().map_err(|_| tr("Blame 行号无效。"))?,
+            original_line: columns[1].parse().map_err(|_| tr("Blame 原始行号无效。"))?,
             path: file.into(),
             text: String::new(),
         };
@@ -114,7 +114,7 @@ pub fn annotate(root: &Path, file: &str) -> Result<Vec<Annotation>> {
         }
         annotations.push(entry);
         if annotations.len() > 20_000 {
-            return Err("Blame 超过 20,000 行，请按较小文件查看。".into());
+            return Err(tr("Blame 超过 20,000 行，请按较小文件查看。").into());
         }
     }
     Ok(annotations)
@@ -134,14 +134,14 @@ pub fn conflict_versions(root: &Path, file: &str) -> Result<ConflictVersions> {
     let entries = run(root, &["ls-files", "--unmerged", "-z", "--", file])?;
     let mut versions = [None, None, None];
     for entry in entries.split('\0').filter(|entry| !entry.is_empty()) {
-        let (meta, _) = entry.split_once('\t').ok_or("冲突索引格式无效。")?;
+        let (meta, _) = entry.split_once('\t').ok_or(tr("冲突索引格式无效。"))?;
         let fields: Vec<_> = meta.split_whitespace().collect();
         if fields.len() != 3 {
-            return Err("冲突索引格式无效。".into());
+            return Err(tr("冲突索引格式无效。").into());
         }
-        let stage: usize = fields[2].parse().map_err(|_| "冲突阶段无效。")?;
+        let stage: usize = fields[2].parse().map_err(|_| tr("冲突阶段无效。"))?;
         if !(1..=3).contains(&stage) {
-            return Err("冲突阶段无效。".into());
+            return Err(tr("冲突阶段无效。").into());
         }
         oid(fields[1])?;
         let bytes = output(root, &["cat-file", "blob", fields[1]])?;
@@ -149,13 +149,13 @@ pub fn conflict_versions(root: &Path, file: &str) -> Result<ConflictVersions> {
             return Err(String::from_utf8_lossy(&bytes.1).into());
         }
         if bytes.1.len() > 2 * 1024 * 1024 || bytes.1.contains(&0) {
-            return Err("该冲突含二进制或超过 2 MiB 的文件，可按整个版本选择。".into());
+            return Err(tr("该冲突含二进制或超过 2 MiB 的文件，可按整个版本选择。").into());
         }
         versions[stage - 1] =
-            Some(String::from_utf8(bytes.1).map_err(|_| "冲突文件不是 UTF-8 文本。")?);
+            Some(String::from_utf8(bytes.1).map_err(|_| tr("冲突文件不是 UTF-8 文本。"))?);
     }
     if versions.iter().all(Option::is_none) {
-        return Err("该文件没有未解决的冲突。".into());
+        return Err(tr("该文件没有未解决的冲突。").into());
     }
     let [base, ours, theirs] = versions;
     Ok(ConflictVersions {

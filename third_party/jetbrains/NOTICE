@@ -12,7 +12,7 @@ Color values in desktop/ui.rs are adapted from:
   platform/platform-resources/src/themes/expUI/expUI_lightScheme.xml
   platform/platform-resources/src/DefaultColorSchemesManager.xml
 
-Git Workbench uses these assets within an independently implemented native Rust application.
+GITFROMIDEA (formerly Git Workbench) uses these assets within an independently implemented native Rust application.
 It is not affiliated with or endorsed by JetBrains.
 
 Additional unmodified tool icons: platform/icons/src/expui/toolwindows/commit.svg and vcs.svg,
@@ -22,3 +22,11 @@ Diff block / inner highlighting follows TextDiffTypeFactory.java and
 DiffDrawUtil.java at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa,
 including MIDDLE_COLOR_FACTOR = 0.6. The character comparison implementation
 is independent Rust code; it is not the IntelliJ word-diff engine.
+
+Native widget palette in desktop/appearance.rs follows expUI_dark.theme.json
+at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa.
+
+Diff viewport layout references DiffSplitter.java, DiffDividerDrawUtil.java
+and SimpleDiffViewer.java at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa.
+The divider uses registry.properties diff.divider.width=24.
+The independent Rust implementation is not the IntelliJ Swing component.

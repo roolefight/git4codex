@@ -1,5 +1,6 @@
 //! Direct GitHub / GitLab REST integration. Tokens never enter repository files.
 use crate::git::Result;
+use crate::i18n::{tf, tr};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{io::Read, time::Duration};
@@ -33,7 +34,7 @@ impl Default for Account {
 }
 impl Account {
     fn validate(&self) -> Result<url::Url> {
-        let url = url::Url::parse(&self.api_url).map_err(|_| "API 地址无效。")?;
+        let url = url::Url::parse(&self.api_url).map_err(|_| tr("API 地址无效。"))?;
         let secure = url.scheme() == "https"
             || cfg!(test) && url.scheme() == "http" && url.host_str() == Some("127.0.0.1");
         if !secure
@@ -42,7 +43,7 @@ impl Account {
             || url.query().is_some()
             || url.fragment().is_some()
         {
-            return Err("请使用不含凭据、查询参数的 HTTPS API 地址。".into());
+            return Err(tr("请使用不含凭据、查询参数的 HTTPS API 地址。").into());
         }
         Ok(url)
     }
@@ -61,13 +62,13 @@ impl Account {
                 .iter()
                 .any(|s| s.is_empty() || *s == "." || *s == "..")
         {
-            return Err("仓库格式应为 owner/repo 或 group/project。".into());
+            return Err(tr("仓库格式应为 owner/repo 或 group/project。").into());
         }
         Ok(match self.provider {
             Provider::GitHub if parts.len() == 2 => {
                 format!("/repos/{}/{}", encode(parts[0]), encode(parts[1]))
             }
-            Provider::GitHub => return Err("GitHub 仓库格式应为 owner/repo。".into()),
+            Provider::GitHub => return Err(tr("GitHub 仓库格式应为 owner/repo。").into()),
             Provider::GitLab => format!("/projects/{}", encode(&self.project)),
         })
     }
@@ -80,7 +81,7 @@ fn encode(value: &str) -> String {
 pub fn save_token(account: &Account, token: &str) -> Result<()> {
     use windows_sys::Win32::Security::Credentials::*;
     if token.trim().is_empty() || token.len() > 2500 {
-        return Err("访问令牌为空或过长。".into());
+        return Err(tr("访问令牌为空或过长。").into());
     }
     let mut name: Vec<u16> = account.key()?.encode_utf16().chain(Some(0)).collect();
     let mut user: Vec<u16> = "Git Workbench".encode_utf16().chain(Some(0)).collect();
@@ -98,9 +99,9 @@ pub fn save_token(account: &Account, token: &str) -> Result<()> {
     let saved = unsafe { CredWriteW(&credential, 0) };
     bytes.fill(0);
     if saved == 0 {
-        Err(format!(
-            "Windows 凭据保存失败：{}",
-            std::io::Error::last_os_error()
+        Err(tf(
+            "Windows 凭据保存失败：{0}",
+            &[("0", format!("{}", std::io::Error::last_os_error()))],
         ))
     } else {
         Ok(())
@@ -121,7 +122,7 @@ fn load_token(account: &Account) -> Result<String> {
     let name: Vec<u16> = account.key()?.encode_utf16().chain(Some(0)).collect();
     let mut credential = std::ptr::null_mut();
     if unsafe { CredReadW(name.as_ptr(), CRED_TYPE_GENERIC, 0, &mut credential) } == 0 {
-        return Err("请先在 Accounts 中保存该服务的访问令牌。".into());
+        return Err(tr("请先在 Accounts 中保存该服务的访问令牌。").into());
     }
     // CredRead allocates this buffer; copy before freeing with the matching Win32 allocator.
     let token = unsafe {
@@ -129,7 +130,7 @@ fn load_token(account: &Account) -> Result<String> {
             (*credential).CredentialBlob,
             (*credential).CredentialBlobSize as usize,
         );
-        let result = String::from_utf8(bytes.to_vec()).map_err(|_| "凭据格式无效。".to_owned());
+        let result = String::from_utf8(bytes.to_vec()).map_err(|_| tr("凭据格式无效。").to_owned());
         CredFree(credential.cast());
         result
     };
@@ -137,15 +138,15 @@ fn load_token(account: &Account) -> Result<String> {
 }
 #[cfg(not(windows))]
 pub fn save_token(_: &Account, _: &str) -> Result<()> {
-    Err("当前凭据存储仅支持 Windows。".into())
+    Err(tr("当前凭据存储仅支持 Windows。").into())
 }
 #[cfg(not(windows))]
 pub fn forget_token(_: &Account) -> Result<()> {
-    Err("当前凭据存储仅支持 Windows。".into())
+    Err(tr("当前凭据存储仅支持 Windows。").into())
 }
 #[cfg(not(windows))]
 fn load_token(_: &Account) -> Result<String> {
-    Err("当前凭据存储仅支持 Windows。".into())
+    Err(tr("当前凭据存储仅支持 Windows。").into())
 }
 
 pub struct Api {
@@ -210,7 +211,7 @@ impl Api {
         };
         let user = api.user()?;
         if user.is_empty() {
-            return Err("服务未返回有效账号名称。".into());
+            return Err(tr("服务未返回有效账号名称。").into());
         }
         api.account.username = user;
         save_token(&api.account, &api.token)?;
@@ -224,7 +225,7 @@ impl Api {
             .user_agent("Git-Workbench/0.8.0");
         #[cfg(windows)]
         let builder = if let Some(proxy) = system_proxy() {
-            builder.proxy(ureq::Proxy::new(proxy).map_err(|_| "系统代理地址无效。")?)
+            builder.proxy(ureq::Proxy::new(proxy).map_err(|_| tr("系统代理地址无效。"))?)
         } else {
             builder
         };
@@ -242,7 +243,7 @@ impl Api {
     fn request(&self, method: &str, endpoint: &str, body: Option<Value>) -> Result<Value> {
         self.account.validate()?;
         if !endpoint.starts_with('/') || endpoint.starts_with("//") {
-            return Err("API 路径无效。".into());
+            return Err(tr("API 路径无效。").into());
         }
         let url = format!("{}{}", self.account.api_url.trim_end_matches('/'), endpoint);
         let request = self
@@ -267,15 +268,22 @@ impl Api {
                     .into_reader()
                     .take(4096)
                     .read_to_string(&mut message);
-                return Err(format!(
-                    "服务返回 HTTP {status}：{}",
-                    message.replace(&self.token, "[redacted]")
+                return Err(tf(
+                    "服务返回 HTTP {status}：{0}",
+                    &[
+                        ("status", format!("{}", status)),
+                        (
+                            "0",
+                            format!("{}", message.replace(&self.token, "[redacted]")),
+                        ),
+                    ],
                 ));
             }
             Err(_) => {
-                return Err(
-                    "无法连接托管服务，请检查网络、代理与 API 地址。未自动重试写入操作。".into(),
-                );
+                return Err(tr(
+                    "无法连接托管服务，请检查网络、代理与 API 地址。未自动重试写入操作。",
+                )
+                .into());
             }
         };
         let mut bytes = Vec::new();
@@ -285,12 +293,12 @@ impl Api {
             .read_to_end(&mut bytes)
             .map_err(|e| e.to_string())?;
         if bytes.len() > 8 * 1024 * 1024 {
-            return Err("响应超过 8 MiB，请缩小查询范围。".into());
+            return Err(tr("响应超过 8 MiB，请缩小查询范围。").into());
         }
         if bytes.is_empty() {
             return Ok(Value::Null);
         }
-        serde_json::from_slice(&bytes).map_err(|_| "服务返回的内容不是有效 JSON。".into())
+        serde_json::from_slice(&bytes).map_err(|_| tr("服务返回的内容不是有效 JSON。").into())
     }
     pub fn user(&self) -> Result<String> {
         let value = self.request("GET", "/user", None)?;
@@ -336,11 +344,17 @@ impl Api {
             Some(json!({"query":query,"variables":variables})),
         )?;
         if result["errors"].as_array().is_some_and(|a| !a.is_empty()) {
-            return Err(format!(
-                "评审接口错误：{}",
-                result["errors"]
-                    .to_string()
-                    .replace(&self.token, "[redacted]")
+            return Err(tf(
+                "评审接口错误：{0}",
+                &[(
+                    "0",
+                    format!(
+                        "{}",
+                        result["errors"]
+                            .to_string()
+                            .replace(&self.token, "[redacted]")
+                    ),
+                )],
             ));
         }
         Ok(result["data"].clone())
@@ -349,7 +363,7 @@ impl Api {
         let state = match (filter, self.account.provider) {
             ("open", Provider::GitLab) => "opened",
             ("open" | "closed" | "all", _) => filter,
-            _ => return Err("PR 状态筛选无效。".into()),
+            _ => return Err(tr("PR 状态筛选无效。").into()),
         };
         let value = self.request(
             "GET",
@@ -362,7 +376,7 @@ impl Api {
         )?;
         Ok(value
             .as_array()
-            .ok_or("列表响应格式无效。")?
+            .ok_or(tr("列表响应格式无效。"))?
             .iter()
             .map(|v| Pull::parse(v, self.account.provider))
             .collect())
@@ -382,7 +396,7 @@ impl Api {
                 }
             );
             let response = self.request("GET", &path, None)?;
-            let entries = response.as_array().ok_or("Diff 文件列表格式无效。")?;
+            let entries = response.as_array().ok_or(tr("Diff 文件列表格式无效。"))?;
             files.extend(entries.iter().map(|v| PullFile {
                 path: string(
                     v,
@@ -410,13 +424,13 @@ impl Api {
                 ),
             }));
             if files.iter().map(|f| f.patch.len()).sum::<usize>() > 8 * 1024 * 1024 {
-                return Err("该 PR 的文本差异超过 8 MiB，请 Checkout 后按文件审阅。".into());
+                return Err(tr("该 PR 的文本差异超过 8 MiB，请 Checkout 后按文件审阅。").into());
             }
             if entries.len() < 100 {
                 break;
             }
             if page == 20 {
-                return Err("PR 超过 2000 个文件，请拆分后再审阅。".into());
+                return Err(tr("PR 超过 2000 个文件，请拆分后再审阅。").into());
             }
         }
         let mut warnings = Vec::new();
@@ -432,7 +446,7 @@ impl Api {
                 format!("{endpoint}/notes?per_page=100&sort=asc&page={page}")
             };
             let comments = self.request("GET", &path, None)?;
-            let items = comments.as_array().ok_or("评论列表格式无效。")?;
+            let items = comments.as_array().ok_or(tr("评论列表格式无效。"))?;
             for v in items {
                 let body = format!(
                     "{}: {}",
@@ -445,7 +459,7 @@ impl Api {
                 );
                 discussion_bytes += body.len();
                 if discussion_bytes > 8 * 1024 * 1024 {
-                    return Err("评审讨论超过 8 MiB，请在托管平台按讨论查看。".into());
+                    return Err(tr("评审讨论超过 8 MiB，请在托管平台按讨论查看。").into());
                 }
                 notes.push(body);
             }
@@ -453,14 +467,18 @@ impl Api {
                 break;
             }
             if page == 20 {
-                warnings.push("评论仅加载前 2000 条。".into());
+                warnings.push(tr("评论仅加载前 2000 条。").into());
             }
         }
         let mut threads = Vec::new();
         let mut review_status = string(&data, "detailed_merge_status");
         let mut checks = string(&data["head_pipeline"], "status");
         if self.account.provider == Provider::GitHub {
-            let (owner, name) = self.account.project.split_once('/').ok_or("仓库格式无效")?;
+            let (owner, name) = self
+                .account
+                .project
+                .split_once('/')
+                .ok_or(tr("仓库格式无效"))?;
             let mut cursor = Value::Null;
             loop {
                 let result = self.graphql("query($owner:String!,$name:String!,$number:Int!,$cursor:String){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewDecision commits(last:1){nodes{commit{statusCheckRollup{state}}}} reviewThreads(first:100,after:$cursor){nodes{id isResolved path comments(first:100){nodes{databaseId body author{login}} pageInfo{hasNextPage}}} pageInfo{hasNextPage endCursor}}}}}", json!({"owner":owner,"name":name,"number":number,"cursor":cursor}))?;
@@ -471,15 +489,17 @@ impl Api {
                     "state",
                 );
                 let connection = &result["repository"]["pullRequest"]["reviewThreads"];
-                let nodes = connection["nodes"].as_array().ok_or("评审讨论响应无效。")?;
+                let nodes = connection["nodes"]
+                    .as_array()
+                    .ok_or(tr("评审讨论响应无效。"))?;
                 for node in nodes {
                     let comments = node["comments"]["nodes"]
                         .as_array()
-                        .ok_or("评论响应无效。")?;
+                        .ok_or(tr("评论响应无效。"))?;
                     if node["comments"]["pageInfo"]["hasNextPage"] == true {
-                        warnings.push(format!(
-                            "{} 的一条讨论仅加载前 100 条回复。",
-                            string(node, "path")
+                        warnings.push(tf(
+                            "{0} 的一条讨论仅加载前 100 条回复。",
+                            &[("0", format!("{}", string(node, "path")))],
                         ));
                     }
                     discussion_bytes += comments
@@ -487,7 +507,7 @@ impl Api {
                         .map(|c| c["body"].as_str().unwrap_or("").len())
                         .sum::<usize>();
                     if discussion_bytes > 8 * 1024 * 1024 {
-                        return Err("评审讨论超过 8 MiB，请在托管平台按讨论查看。".into());
+                        return Err(tr("评审讨论超过 8 MiB，请在托管平台按讨论查看。").into());
                     }
                     threads.push(ReviewThread {
                         id: string(node, "id"),
@@ -511,11 +531,11 @@ impl Api {
                 }
                 let next = connection["pageInfo"]["endCursor"].clone();
                 if next == cursor || !next.is_string() {
-                    return Err("评审讨论分页标记无效。".into());
+                    return Err(tr("评审讨论分页标记无效。").into());
                 }
                 cursor = next;
                 if threads.len() >= 2000 {
-                    return Err("讨论数量超过单次加载上限，请缩小评审范围。".into());
+                    return Err(tr("讨论数量超过单次加载上限，请缩小评审范围。").into());
                 }
             }
         } else {
@@ -525,9 +545,9 @@ impl Api {
                     &format!("{endpoint}/discussions?per_page=100&page={page}"),
                     None,
                 )?;
-                let nodes = result.as_array().ok_or("评审讨论响应无效。")?;
+                let nodes = result.as_array().ok_or(tr("评审讨论响应无效。"))?;
                 for node in nodes {
-                    let notes = node["notes"].as_array().ok_or("讨论评论响应无效。")?;
+                    let notes = node["notes"].as_array().ok_or(tr("讨论评论响应无效。"))?;
                     let Some(first) = notes.first().filter(|n| n["resolvable"] == true) else {
                         continue;
                     };
@@ -536,7 +556,7 @@ impl Api {
                         .map(|n| n["body"].as_str().unwrap_or("").len())
                         .sum::<usize>();
                     if discussion_bytes > 8 * 1024 * 1024 {
-                        return Err("评审讨论超过 8 MiB，请在托管平台按讨论查看。".into());
+                        return Err(tr("评审讨论超过 8 MiB，请在托管平台按讨论查看。").into());
                     }
                     threads.push(ReviewThread {
                         id: string(node, "id"),
@@ -560,7 +580,7 @@ impl Api {
                     break;
                 }
                 if page == 20 {
-                    warnings.push("讨论仅加载前 2000 条。".into());
+                    warnings.push(tr("讨论仅加载前 2000 条。").into());
                 }
             }
         }
@@ -587,11 +607,17 @@ impl Api {
             .is_some_and(|errors| errors.is_empty())
             || result["mergeRequest"]["id"].as_str().is_none()
         {
-            return Err(format!(
-                "GitLab 未确认请求修改：{}",
-                result["errors"]
-                    .to_string()
-                    .replace(&self.token, "[redacted]")
+            return Err(tf(
+                "GitLab 未确认请求修改：{0}",
+                &[(
+                    "0",
+                    format!(
+                        "{}",
+                        result["errors"]
+                            .to_string()
+                            .replace(&self.token, "[redacted]")
+                    ),
+                )],
             ));
         }
         Ok(())
@@ -614,7 +640,7 @@ impl Api {
         } = action
         {
             if title.trim().is_empty() || head.is_empty() || base.is_empty() {
-                return Err("请填写标题、源分支和目标分支。".into());
+                return Err(tr("请填写标题、源分支和目标分支。").into());
             }
             let payload = if self.account.provider == Provider::GitHub {
                 json!({"title":title,"body":body,"head":head,"base":base})
@@ -642,7 +668,7 @@ impl Api {
             self.account.provider,
         );
         if fresh.head_sha.is_empty() || fresh.head_sha != pull.head_sha || fresh.base != pull.base {
-            return Err("PR 源提交或目标分支已变化，请刷新后重新审阅。".into());
+            return Err(tr("PR 源提交或目标分支已变化，请刷新后重新审阅。").into());
         }
         match action {
             HostingAction::ReviewBatch {
@@ -657,10 +683,10 @@ impl Api {
                             || comment.path.is_empty()
                     })
                 {
-                    return Err("评审草稿格式无效；每次最多提交 100 条代码评论。".into());
+                    return Err(tr("评审草稿格式无效；每次最多提交 100 条代码评论。").into());
                 }
                 if verdict == "REQUEST_CHANGES" && body.trim().is_empty() {
-                    return Err("请求修改需要填写评审说明。".into());
+                    return Err(tr("请求修改需要填写评审说明。").into());
                 }
                 if self.account.provider == Provider::GitHub {
                     let comments: Vec<_> = comments.iter().map(|comment| json!({"path":comment.path,"line":comment.line,"side":"RIGHT","body":comment.body})).collect();
@@ -669,9 +695,10 @@ impl Api {
                 }
                 let existing = self.request("GET", &format!("{endpoint}/draft_notes"), None)?;
                 if !existing.as_array().is_some_and(|notes| notes.is_empty()) {
-                    return Err(
-                        "该 MR 已存在服务端草稿，请先处理，避免重复提交或发布未审阅的草稿。".into(),
-                    );
+                    return Err(tr(
+                        "该 MR 已存在服务端草稿，请先处理，避免重复提交或发布未审阅的草稿。",
+                    )
+                    .into());
                 }
                 let supports_ids = self.supports_draft_ids()?;
                 let mut ids = Vec::new();
@@ -680,17 +707,18 @@ impl Api {
                     if let Some(old_line) = comment.old_line {
                         position["old_line"] = json!(old_line);
                     }
-                    let result = self.request("POST", &format!("{endpoint}/draft_notes"), Some(json!({"note":comment.body,"position":position}))).map_err(|error| format!("创建评审草稿未完成，已确认的草稿 ID：{ids:?}。请先检查服务端草稿；未自动重试。{error}"))?;
+                    let result = self.request("POST", &format!("{endpoint}/draft_notes"), Some(json!({"note":comment.body,"position":position}))).map_err(|error| tf("创建评审草稿未完成，已确认的草稿 ID：{ids}。请先检查服务端草稿；未自动重试。{error}", &[("ids", format!("{:?}", ids)), ("error", format!("{}", error))]))?;
                     ids.push(
                         result["id"]
                             .as_u64()
-                            .ok_or("服务未返回草稿 ID；请先检查服务端草稿。")?,
+                            .ok_or(tr("服务未返回草稿 ID；请先检查服务端草稿。"))?,
                     );
                 }
                 let fresh = Pull::parse(&self.request("GET", &endpoint, None)?, Provider::GitLab);
                 if fresh.head_sha != pull.head_sha || fresh.base != pull.base {
-                    return Err(format!(
-                        "代码已变化，尚未发布草稿 {ids:?}；请重新审阅并处理服务端草稿。"
+                    return Err(tf(
+                        "代码已变化，尚未发布草稿 {ids}；请重新审阅并处理服务端草稿。",
+                        &[("ids", format!("{:?}", ids))],
                     ));
                 }
                 if supports_ids {
@@ -700,11 +728,14 @@ impl Api {
                         Some(json!({"ids":ids,"note":body,"reviewer_state":"reviewed"})),
                     )
                     .map_err(|error| {
-                        format!("评审发布结果未确认，请刷新后检查服务端，勿重复提交。{error}")
+                        tf(
+                            "评审发布结果未确认，请刷新后检查服务端，勿重复提交。{error}",
+                            &[("error", format!("{}", error))],
+                        )
                     })?;
                 } else {
                     for (index, id) in ids.iter().enumerate() {
-                        self.request("PUT", &format!("{endpoint}/draft_notes/{id}/publish"), None).map_err(|error| format!("已发布 {index} 条评论；草稿 {id} 的结果未确认，请检查服务端，勿重复提交。{error}"))?;
+                        self.request("PUT", &format!("{endpoint}/draft_notes/{id}/publish"), None).map_err(|error| tf("已发布 {index} 条评论；草稿 {id} 的结果未确认，请检查服务端，勿重复提交。{error}", &[("index", format!("{}", index)), ("id", format!("{}", id)), ("error", format!("{}", error))]))?;
                     }
                     if !body.trim().is_empty() {
                         if let Err(error) = self.request(
@@ -713,8 +744,9 @@ impl Api {
                             Some(json!({"body":body})),
                         ) {
                             return Ok(WriteOutcome {
-                                warning: Some(format!(
-                                    "代码评论已发布，评审说明的结果未确认，后续批准未执行。请刷新后检查。{error}"
+                                warning: Some(tf(
+                                    "代码评论已发布，评审说明的结果未确认，后续批准未执行。请刷新后检查。{error}",
+                                    &[("error", format!("{}", error))],
                                 )),
                             });
                         }
@@ -723,8 +755,9 @@ impl Api {
                 if verdict == "REQUEST_CHANGES" {
                     if let Err(error) = self.gitlab_request_changes(pull) {
                         return Ok(WriteOutcome {
-                            warning: Some(format!(
-                                "评论已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}"
+                            warning: Some(tf(
+                                "评论已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}",
+                                &[("error", format!("{}", error))],
                             )),
                         });
                     }
@@ -736,8 +769,9 @@ impl Api {
                         Some(json!({"sha":pull.head_sha})),
                     ) {
                         return Ok(WriteOutcome {
-                            warning: Some(format!(
-                                "代码评论已发布，但批准未完成；请刷新后单独批准。{error}"
+                            warning: Some(tf(
+                                "代码评论已发布，但批准未完成；请刷新后单独批准。{error}",
+                                &[("error", format!("{}", error))],
                             )),
                         });
                     }
@@ -745,7 +779,7 @@ impl Api {
             }
             HostingAction::ThreadReply { id, reply_id, .. } => {
                 if body.trim().is_empty() {
-                    return Err("回复不能为空。".into());
+                    return Err(tr("回复不能为空。").into());
                 }
                 let destination = if self.account.provider == Provider::GitHub {
                     format!("{endpoint}/comments/{reply_id}/replies")
@@ -772,13 +806,13 @@ impl Api {
             }
             HostingAction::Rebase { .. } => {
                 if self.account.provider != Provider::GitLab {
-                    return Err("该操作仅用于 GitLab MR。".into());
+                    return Err(tr("该操作仅用于 GitLab MR。").into());
                 }
                 self.request("PUT", &format!("{endpoint}/rebase"), Some(json!({})))?;
             }
             HostingAction::Comment { .. } => {
                 if body.trim().is_empty() {
-                    return Err("评论不能为空。".into());
+                    return Err(tr("评论不能为空。").into());
                 }
                 let destination = if self.account.provider == Provider::GitHub {
                     format!(
@@ -793,7 +827,7 @@ impl Api {
             }
             HostingAction::Review { verdict, .. } => {
                 if !["APPROVE", "REQUEST_CHANGES", "COMMENT"].contains(&verdict.as_str()) {
-                    return Err("评审类型无效。".into());
+                    return Err(tr("评审类型无效。").into());
                 }
                 if self.account.provider == Provider::GitHub {
                     self.request(
@@ -804,7 +838,7 @@ impl Api {
                 } else {
                     if verdict == "REQUEST_CHANGES" {
                         if body.trim().is_empty() {
-                            return Err("请求修改需要填写评审说明。".into());
+                            return Err(tr("请求修改需要填写评审说明。").into());
                         }
                         self.request(
                             "POST",
@@ -813,8 +847,9 @@ impl Api {
                         )?;
                         if let Err(error) = self.gitlab_request_changes(pull) {
                             return Ok(WriteOutcome {
-                                warning: Some(format!(
-                                    "评审说明已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}"
+                                warning: Some(tf(
+                                    "评审说明已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}",
+                                    &[("error", format!("{}", error))],
                                 )),
                             });
                         }
@@ -846,7 +881,7 @@ impl Api {
                 ..
             } => {
                 if body.trim().is_empty() || *line == 0 {
-                    return Err("请填写评论并选择新版本的代码行。".into());
+                    return Err(tr("请填写评论并选择新版本的代码行。").into());
                 }
                 if self.account.provider == Provider::GitHub {
                     self.request("POST",&format!("{endpoint}/comments"),Some(json!({"commit_id":pull.head_sha,"path":filename,"line":line,"side":"RIGHT","body":body})))?;
@@ -864,7 +899,7 @@ impl Api {
             }
             HostingAction::Merge { method, .. } => {
                 if !["merge", "squash", "rebase"].contains(&method.as_str()) {
-                    return Err("合并方式无效。".into());
+                    return Err(tr("合并方式无效。").into());
                 }
                 if self.account.provider == Provider::GitHub {
                     let result = self.request(
@@ -873,14 +908,17 @@ impl Api {
                         Some(json!({"sha":pull.head_sha,"merge_method":method})),
                     )?;
                     if result["merged"] != true {
-                        return Err(format!("未完成合并：{}", string(&result, "message")));
+                        return Err(tf(
+                            "未完成合并：{0}",
+                            &[("0", format!("{}", string(&result, "message")))],
+                        ));
                     }
                 } else {
                     if method == "rebase" {
-                        return Err(
-                            "GitLab 的 Rebase 必须先单独执行并重新审阅，再按项目合并策略合并。"
-                                .into(),
-                        );
+                        return Err(tr(
+                            "GitLab 的 Rebase 必须先单独执行并重新审阅，再按项目合并策略合并。",
+                        )
+                        .into());
                     }
                     self.request(
                         "PUT",
@@ -1044,7 +1082,7 @@ pub fn review_old_line(patch: &str, selected_line: u32) -> Result<Option<u32>> {
             _ => {}
         }
     }
-    Err("所选行不在当前 Diff 的新版本中，请在代码差异中选择有效行。".into())
+    Err(tr("所选行不在当前 Diff 的新版本中，请在代码差异中选择有效行。").into())
 }
 pub fn review_draft_key(account: &Account, pull: &Pull) -> String {
     format!(

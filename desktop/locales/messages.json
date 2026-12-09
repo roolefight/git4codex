@@ -1,0 +1,2350 @@
+{
+  "正在读取 Shelf…": [
+    "正在读取 Shelf…",
+    "Loading Shelf…"
+  ],
+  "正在读取 Shelf 差异…": [
+    "正在读取 Shelf 差异…",
+    "Loading shelved changes…"
+  ],
+  "恢复 {description}？保留 Shelf 备份。": [
+    "恢复 {description}？保留 Shelf 备份。",
+    "Restore {description}? Keep the Shelf backup."
+  ],
+  "删除 Shelf：{description}？": [
+    "删除 Shelf：{description}？",
+    "Delete Shelf: {description}?"
+  ],
+  "请选择仓库中的文件…": [
+    "请选择仓库中的文件…",
+    "Select a file in this repository…"
+  ],
+  "正在读取…": [
+    "正在读取…",
+    "Loading…"
+  ],
+  "执行 {label}？": [
+    "执行 {label}？",
+    "Run {label}?"
+  ],
+  "删除本地分支 {branch}？未合并分支会被拒绝。": [
+    "删除本地分支 {branch}？未合并分支会被拒绝。",
+    "Delete local branch {branch}? Unmerged branches will be rejected."
+  ],
+  "以 Detached HEAD 查看 {commit}？如需继续提交，请先创建分支。": [
+    "以 Detached HEAD 查看 {commit}？如需继续提交，请先创建分支。",
+    "Check out {commit} in detached HEAD mode? Create a branch before making further commits."
+  ],
+  "正在准备变基列表…": [
+    "正在准备变基列表…",
+    "Preparing rebase plan…"
+  ],
+  "正在比较版本…": [
+    "正在比较版本…",
+    "Comparing revisions…"
+  ],
+  "新目录的绝对路径": [
+    "新目录的绝对路径",
+    "Absolute path for the new directory"
+  ],
+  "已有目录的绝对路径": [
+    "已有目录的绝对路径",
+    "Absolute path of an existing directory"
+  ],
+  "原分支": [
+    "原分支",
+    "Current branch name"
+  ],
+  "新分支名称": [
+    "新分支名称",
+    "New branch name"
+  ],
+  "远端分支，例如 origin/feature": [
+    "远端分支，例如 origin/feature",
+    "Remote branch (for example, origin/feature)"
+  ],
+  "新本地分支名称": [
+    "新本地分支名称",
+    "New local branch name"
+  ],
+  "Commit / branch（默认 HEAD）": [
+    "Commit / branch（默认 HEAD）",
+    "Commit or branch (defaults to HEAD)"
+  ],
+  "补丁文件绝对路径": [
+    "补丁文件绝对路径",
+    "Absolute path to the patch file"
+  ],
+  "新补丁文件的绝对路径": [
+    "新补丁文件的绝对路径",
+    "Absolute path for the new patch file"
+  ],
+  "Worktree 绝对路径": [
+    "Worktree 绝对路径",
+    "Absolute worktree path"
+  ],
+  "原 Worktree 目录": [
+    "原 Worktree 目录",
+    "Current worktree directory"
+  ],
+  "Soft — 保留暂存区和工作文件": [
+    "Soft — 保留暂存区和工作文件",
+    "Soft — keep staged changes and working files"
+  ],
+  "Mixed — 取消暂存，保留工作文件": [
+    "Mixed — 取消暂存，保留工作文件",
+    "Mixed — unstage changes and keep working files"
+  ],
+  "Hard — 丢弃暂存及工作区修改": [
+    "Hard — 丢弃暂存及工作区修改",
+    "Hard — discard staged and working changes"
+  ],
+  "请填写必填项后继续。": [
+    "请填写必填项后继续。",
+    "Complete the required fields to continue."
+  ],
+  "正在准备仓库…": [
+    "正在准备仓库…",
+    "Preparing repository…"
+  ],
+  "请选择已有 Stash。": [
+    "请选择已有 Stash。",
+    "Select an existing stash."
+  ],
+  "将不可恢复地丢弃当前暂存和工作文件修改。": [
+    "将不可恢复地丢弃当前暂存和工作文件修改。",
+    "This permanently discards staged and working changes."
+  ],
+  "请确认当前仓库与目标。": [
+    "请确认当前仓库与目标。",
+    "Verify the current repository and target."
+  ],
+  "冲突标记嵌套或不完整，请在外部处理此文件。": [
+    "冲突标记嵌套或不完整，请在外部处理此文件。",
+    "Conflict markers are nested or invalid. Resolve this file in an external editor."
+  ],
+  "冲突标记不完整，请在外部处理此文件。": [
+    "冲突标记不完整，请在外部处理此文件。",
+    "Conflict markers are incomplete. Resolve this file in an external editor."
+  ],
+  "请为每个冲突块选择处理方式。": [
+    "请为每个冲突块选择处理方式。",
+    "Choose a resolution for every conflict."
+  ],
+  "按块解决冲突只支持普通文本文件。": [
+    "按块解决冲突只支持普通文本文件。",
+    "Conflict blocks are available for regular text files only."
+  ],
+  "文件不是可预览的小型文本，请按整个版本处理。": [
+    "文件不是可预览的小型文本，请按整个版本处理。",
+    "This file is binary or exceeds the preview limit. Choose a complete version instead."
+  ],
+  "冲突文件不是 UTF-8 文本。": [
+    "冲突文件不是 UTF-8 文本。",
+    "The conflicted file is not UTF-8 text."
+  ],
+  "该文件没有未解决冲突。": [
+    "该文件没有未解决冲突。",
+    "This file has no unresolved conflicts."
+  ],
+  "冲突文件为只读，尚未修改。": [
+    "冲突文件为只读，尚未修改。",
+    "The conflicted file is read-only. No changes were made."
+  ],
+  "文件路径无效。": [
+    "文件路径无效。",
+    "Invalid file path."
+  ],
+  "文件已被外部修改，请重新查看冲突。": [
+    "文件已被外部修改，请重新查看冲突。",
+    "The file was changed externally. Reload the conflict before continuing."
+  ],
+  "已保存合并结果，但暂存未完成；文件保留在工作区。{error}": [
+    "已保存合并结果，但暂存未完成；文件保留在工作区。{error}",
+    "The merge result was saved, but staging failed. The file remains in the working tree: {error}"
+  ],
+  "在 Commit 文件树或 Git Log 中选择文件查看差异": [
+    "在 Commit 文件树或 Git Log 中选择文件查看差异",
+    "Select a file in Commit or Git Log to view its changes."
+  ],
+  "文件历史格式无效。": [
+    "文件历史格式无效。",
+    "Invalid file history format."
+  ],
+  "重命名历史格式无效。": [
+    "重命名历史格式无效。",
+    "Invalid file rename history format."
+  ],
+  "Blame 头格式无效。": [
+    "Blame 头格式无效。",
+    "Invalid blame header."
+  ],
+  "Blame 行号无效。": [
+    "Blame 行号无效。",
+    "Invalid blame line number."
+  ],
+  "Blame 原始行号无效。": [
+    "Blame 原始行号无效。",
+    "Invalid original blame line number."
+  ],
+  "Blame 超过 20,000 行，请按较小文件查看。": [
+    "Blame 超过 20,000 行，请按较小文件查看。",
+    "Blame exceeds 20,000 lines. View a smaller file."
+  ],
+  "冲突索引格式无效。": [
+    "冲突索引格式无效。",
+    "Invalid conflict index format."
+  ],
+  "冲突阶段无效。": [
+    "冲突阶段无效。",
+    "Invalid conflict stage."
+  ],
+  "该冲突含二进制或超过 2 MiB 的文件，可按整个版本选择。": [
+    "该冲突含二进制或超过 2 MiB 的文件，可按整个版本选择。",
+    "This conflict contains binary files or files larger than 2 MiB. Choose a complete version."
+  ],
+  "该文件没有未解决的冲突。": [
+    "该文件没有未解决的冲突。",
+    "This file has no unresolved conflict."
+  ],
+  "最近 100 次修改，包含重命名前的历史。选择一行在中央 Diff 中查看该次改动。": [
+    "最近 100 次修改，包含重命名前的历史。选择一行在中央 Diff 中查看该次改动。",
+    "Showing the last 100 changes, including renames. Select a revision to view its changes in Diff."
+  ],
+  "逐块选择合并内容，完成后统一应用。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。": [
+    "逐块选择合并内容，完成后统一应用。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。",
+    "Resolve each block, then apply the result. During rebase, Yours is the target branch and Theirs is the commit being replayed."
+  ],
+  "Accept Both · 本地在前": [
+    "Accept Both · 本地在前",
+    "Accept Both — Yours first"
+  ],
+  "Base · 共同祖先": [
+    "Base · 共同祖先",
+    "Base — common ancestor"
+  ],
+  "尚未选择此块的合并结果": [
+    "尚未选择此块的合并结果",
+    "Choose a resolution for this block"
+  ],
+  "Preview Result · 完整合并结果": [
+    "Preview Result · 完整合并结果",
+    "Preview Result — complete merged file"
+  ],
+  "对照 Yours / Base / Theirs。接受整个版本后标记为已解决；需要组合修改时，可在外部编辑器修改后暂存。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。": [
+    "对照 Yours / Base / Theirs。接受整个版本后标记为已解决；需要组合修改时，可在外部编辑器修改后暂存。Rebase 时 Yours 是目标分支，Theirs 是正在重放的提交。",
+    "View Yours / Base / Theirs, then choose a complete version to mark resolved. For mixed edits, use an external editor and stage the result. During rebase, Yours is the target branch and Theirs is the replayed commit."
+  ],
+  "该版本不存在此文件": [
+    "该版本不存在此文件",
+    "The file does not exist in this version"
+  ],
+  "无法启动系统 Git：{e}": [
+    "无法启动系统 Git：{e}",
+    "Cannot start system Git: {e}"
+  ],
+  "结果超过 8 MiB，请缩小查看范围。": [
+    "结果超过 8 MiB，请缩小查看范围。",
+    "Output exceeds 8 MiB. Narrow the scope."
+  ],
+  "Git 操作超时；可能已完成部分操作，请刷新检查。": [
+    "Git 操作超时；可能已完成部分操作，请刷新检查。",
+    "Git timed out. Some operations may have completed; refresh to check the result."
+  ],
+  "路径或 Git 输出不是 UTF-8，未执行后续操作。": [
+    "路径或 Git 输出不是 UTF-8，未执行后续操作。",
+    "The path or Git output is not UTF-8. No further action was taken."
+  ],
+  "Git 状态格式不完整。": [
+    "Git 状态格式不完整。",
+    "Unsupported Git status format."
+  ],
+  "路径必须位于当前仓库内。": [
+    "路径必须位于当前仓库内。",
+    "The path must be inside the current repository."
+  ],
+  "目录链接指向仓库外。": [
+    "目录链接指向仓库外。",
+    "The directory link points outside the repository."
+  ],
+  "路径已不存在。": [
+    "路径已不存在。",
+    "The path no longer exists."
+  ],
+  "找不到 Windows 目录。": [
+    "找不到 Windows 目录。",
+    "Windows directory was not found."
+  ],
+  "当前发行版仅支持 Windows 文件定位。": [
+    "当前发行版仅支持 Windows 文件定位。",
+    "Revealing files is currently supported on Windows only."
+  ],
+  "日志引用无效。": [
+    "日志引用无效。",
+    "Invalid history entry."
+  ],
+  "提交标识无效。": [
+    "提交标识无效。",
+    "Invalid commit identifier."
+  ],
+  "符号链接；请按整文件暂存。": [
+    "符号链接；请按整文件暂存。",
+    "Symbolic link. Stage the complete file."
+  ],
+  "文件超过 2 MiB；已禁用文本预览，可按整文件暂存。": [
+    "文件超过 2 MiB；已禁用文本预览，可按整文件暂存。",
+    "This file exceeds 2 MiB. Text preview is disabled; the complete file can still be staged."
+  ],
+  "Binary file — 二进制文件": [
+    "Binary file — 二进制文件",
+    "Binary file"
+  ],
+  "非 UTF-8 文本，请使用外部编辑器查看。": [
+    "非 UTF-8 文本，请使用外部编辑器查看。",
+    "Not UTF-8 text. Open it in an external editor."
+  ],
+  "分支名称无效。": [
+    "分支名称无效。",
+    "Invalid branch name."
+  ],
+  "请选择已配置的远端。": [
+    "请选择已配置的远端。",
+    "Select a configured remote."
+  ],
+  "远端有多个推送地址，请先整理配置。": [
+    "远端有多个推送地址，请先整理配置。",
+    "The remote has multiple push URLs. Update its configuration first."
+  ],
+  "仓库已被其他操作修改，请刷新并重新确认。": [
+    "仓库已被其他操作修改，请刷新并重新确认。",
+    "The repository changed externally. Refresh and confirm again."
+  ],
+  "仓库存在冲突或未完成的 Git 操作，请先解决冲突，再继续或中止当前操作。": [
+    "仓库存在冲突或未完成的 Git 操作，请先解决冲突，再继续或中止当前操作。",
+    "The repository has conflicts or an unfinished Git operation. Resolve the conflicts, then continue or abort the operation."
+  ],
+  "未选择文件。": [
+    "未选择文件。",
+    "No files selected."
+  ],
+  "文件已不在改动列表中。": [
+    "文件已不在改动列表中。",
+    "The file is no longer in the changes list."
+  ],
+  "{file} 仍有冲突标记，请先解决冲突再标记已解决。": [
+    "{file} 仍有冲突标记，请先解决冲突再标记已解决。",
+    "{file} still contains conflict markers. Resolve them before marking the file resolved."
+  ],
+  "请暂存改动并填写提交说明。": [
+    "请暂存改动并填写提交说明。",
+    "Stage changes and enter a commit message first."
+  ],
+  "远端不存在。": [
+    "远端不存在。",
+    "The remote does not exist."
+  ],
+  "推送源或目标已变化，请重新审阅。": [
+    "推送源或目标已变化，请重新审阅。",
+    "The push source or target changed. Review the push again."
+  ],
+  "推送已成功，但上游设置失败：{e}": [
+    "推送已成功，但上游设置失败：{e}",
+    "The push succeeded, but setting the upstream failed: {e}"
+  ],
+  "推送已成功，但上游设置未完成：{e}": [
+    "推送已成功，但上游设置未完成：{e}",
+    "The push succeeded, but upstream configuration is incomplete: {e}"
+  ],
+  "请先提交或保存当前改动。": [
+    "请先提交或保存当前改动。",
+    "Commit or save your current changes first."
+  ],
+  "Stash 已变化。": [
+    "Stash 已变化。",
+    "The stash changed."
+  ],
+  "请选择已有父目录下的新绝对路径。": [
+    "请选择已有父目录下的新绝对路径。",
+    "Choose a new absolute path under an existing parent directory."
+  ],
+  "路径编码无效。": [
+    "路径编码无效。",
+    "Invalid path encoding."
+  ],
+  "Worktree 已不在登记列表。": [
+    "Worktree 已不在登记列表。",
+    "The worktree is no longer registered."
+  ],
+  "不能移除主目录、当前目录或受保护的 Worktree。": [
+    "不能移除主目录、当前目录或受保护的 Worktree。",
+    "Cannot remove the main, current, or locked worktree."
+  ],
+  "不能移除目录链接。": [
+    "不能移除目录链接。",
+    "Cannot remove a directory link."
+  ],
+  "Worktree 中仍有改动、忽略文件或未完成操作。": [
+    "Worktree 中仍有改动、忽略文件或未完成操作。",
+    "The worktree still contains changes, ignored files, or an unfinished operation."
+  ],
+  "API 地址无效。": [
+    "API 地址无效。",
+    "Invalid API URL."
+  ],
+  "请使用不含凭据、查询参数的 HTTPS API 地址。": [
+    "请使用不含凭据、查询参数的 HTTPS API 地址。",
+    "Use an HTTPS API URL without embedded credentials, query parameters, or fragments."
+  ],
+  "仓库格式应为 owner/repo 或 group/project。": [
+    "仓库格式应为 owner/repo 或 group/project。",
+    "Use owner/repo or group/project for the repository path."
+  ],
+  "GitHub 仓库格式应为 owner/repo。": [
+    "GitHub 仓库格式应为 owner/repo。",
+    "Use owner/repo for a GitHub repository."
+  ],
+  "访问令牌为空或过长。": [
+    "访问令牌为空或过长。",
+    "The token cannot be empty or contain newlines."
+  ],
+  "请先在 Accounts 中保存该服务的访问令牌。": [
+    "请先在 Accounts 中保存该服务的访问令牌。",
+    "Save an access token for this service in Accounts first."
+  ],
+  "凭据格式无效。": [
+    "凭据格式无效。",
+    "Invalid credential format."
+  ],
+  "当前凭据存储仅支持 Windows。": [
+    "当前凭据存储仅支持 Windows。",
+    "Credential storage is currently supported on Windows only."
+  ],
+  "服务未返回有效账号名称。": [
+    "服务未返回有效账号名称。",
+    "The service did not return a valid account name."
+  ],
+  "系统代理地址无效。": [
+    "系统代理地址无效。",
+    "Invalid system proxy URL."
+  ],
+  "API 路径无效。": [
+    "API 路径无效。",
+    "Invalid API path."
+  ],
+  "无法连接托管服务，请检查网络、代理与 API 地址。未自动重试写入操作。": [
+    "无法连接托管服务，请检查网络、代理与 API 地址。未自动重试写入操作。",
+    "Cannot reach the hosting service. Check the network, proxy, and API URL. The write was not retried."
+  ],
+  "响应超过 8 MiB，请缩小查询范围。": [
+    "响应超过 8 MiB，请缩小查询范围。",
+    "The response exceeds 8 MiB. Narrow the query."
+  ],
+  "服务返回的内容不是有效 JSON。": [
+    "服务返回的内容不是有效 JSON。",
+    "The service returned invalid JSON."
+  ],
+  "PR 状态筛选无效。": [
+    "PR 状态筛选无效。",
+    "Invalid pull request state filter."
+  ],
+  "列表响应格式无效。": [
+    "列表响应格式无效。",
+    "Invalid list response."
+  ],
+  "Diff 文件列表格式无效。": [
+    "Diff 文件列表格式无效。",
+    "Invalid diff file list."
+  ],
+  "该 PR 的文本差异超过 8 MiB，请 Checkout 后按文件审阅。": [
+    "该 PR 的文本差异超过 8 MiB，请 Checkout 后按文件审阅。",
+    "This pull request exceeds 8 MiB of text changes. Check out the branch and review files separately."
+  ],
+  "PR 超过 2000 个文件，请拆分后再审阅。": [
+    "PR 超过 2000 个文件，请拆分后再审阅。",
+    "This pull request exceeds 2,000 files. Split it before reviewing."
+  ],
+  "评论列表格式无效。": [
+    "评论列表格式无效。",
+    "Invalid comment list."
+  ],
+  "评审讨论超过 8 MiB，请在托管平台按讨论查看。": [
+    "评审讨论超过 8 MiB，请在托管平台按讨论查看。",
+    "Review discussions exceed 8 MiB. Continue reading them on the hosting service."
+  ],
+  "评论仅加载前 2000 条。": [
+    "评论仅加载前 2000 条。",
+    "Showing only the first 2,000 comments."
+  ],
+  "仓库格式无效": [
+    "仓库格式无效",
+    "Invalid repository path."
+  ],
+  "评审讨论响应无效。": [
+    "评审讨论响应无效。",
+    "Invalid review discussion response."
+  ],
+  "评论响应无效。": [
+    "评论响应无效。",
+    "Invalid discussion response."
+  ],
+  "评审讨论分页标记无效。": [
+    "评审讨论分页标记无效。",
+    "Invalid review discussion pagination cursor."
+  ],
+  "讨论数量超过单次加载上限，请缩小评审范围。": [
+    "讨论数量超过单次加载上限，请缩小评审范围。",
+    "Review discussions exceed the load limit. Narrow the review scope."
+  ],
+  "讨论评论响应无效。": [
+    "讨论评论响应无效。",
+    "Invalid merge request discussion response."
+  ],
+  "讨论仅加载前 2000 条。": [
+    "讨论仅加载前 2000 条。",
+    "Showing only the first 2,000 discussions."
+  ],
+  "请填写标题、源分支和目标分支。": [
+    "请填写标题、源分支和目标分支。",
+    "Enter a title, source branch, and target branch."
+  ],
+  "PR 源提交或目标分支已变化，请刷新后重新审阅。": [
+    "PR 源提交或目标分支已变化，请刷新后重新审阅。",
+    "The source commit or target branch changed. Refresh and review again."
+  ],
+  "评审草稿格式无效；每次最多提交 100 条代码评论。": [
+    "评审草稿格式无效；每次最多提交 100 条代码评论。",
+    "Invalid review drafts. A review can contain up to 100 inline comments."
+  ],
+  "请求修改需要填写评审说明。": [
+    "请求修改需要填写评审说明。",
+    "Enter a review message when requesting changes."
+  ],
+  "该 MR 已存在服务端草稿，请先处理，避免重复提交或发布未审阅的草稿。": [
+    "该 MR 已存在服务端草稿，请先处理，避免重复提交或发布未审阅的草稿。",
+    "This merge request already has server-side drafts. Resolve them first to avoid duplicate or unreviewed comments."
+  ],
+  "服务未返回草稿 ID；请先检查服务端草稿。": [
+    "服务未返回草稿 ID；请先检查服务端草稿。",
+    "The service did not return a draft ID. Check server-side drafts before retrying."
+  ],
+  "评审发布结果未确认，请刷新后检查服务端，勿重复提交。{error}": [
+    "评审发布结果未确认，请刷新后检查服务端，勿重复提交。{error}",
+    "The review publication result is unknown. Refresh and check the server before resubmitting. {error}"
+  ],
+  "已发布 {index} 条评论；草稿 {id} 的结果未确认，请检查服务端，勿重复提交。{error}": [
+    "已发布 {index} 条评论；草稿 {id} 的结果未确认，请检查服务端，勿重复提交。{error}",
+    "Published {index} comments; the result for draft {id} is unknown. Check the server before resubmitting. {error}"
+  ],
+  "代码评论已发布，评审说明的结果未确认，后续批准未执行。请刷新后检查。{error}": [
+    "代码评论已发布，评审说明的结果未确认，后续批准未执行。请刷新后检查。{error}",
+    "Inline comments were published, but the review summary result is unknown. Approval was not submitted. Refresh and check. {error}"
+  ],
+  "评论已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}": [
+    "评论已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}",
+    "Comments were published, but the request-for-changes status is unknown. Check the server, then submit the request separately. {error}"
+  ],
+  "代码评论已发布，但批准未完成；请刷新后单独批准。{error}": [
+    "代码评论已发布，但批准未完成；请刷新后单独批准。{error}",
+    "Inline comments were published, but approval failed. Refresh and submit approval separately. {error}"
+  ],
+  "回复不能为空。": [
+    "回复不能为空。",
+    "The reply cannot be empty."
+  ],
+  "该操作仅用于 GitLab MR。": [
+    "该操作仅用于 GitLab MR。",
+    "This operation applies to GitLab merge requests only."
+  ],
+  "评论不能为空。": [
+    "评论不能为空。",
+    "The comment cannot be empty."
+  ],
+  "评审类型无效。": [
+    "评审类型无效。",
+    "Invalid review verdict."
+  ],
+  "评审说明已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}": [
+    "评审说明已发布，但请求修改状态未确认。请检查服务端后单独处理。{error}",
+    "The review summary was published, but the request-for-changes status is unknown. Check the server before retrying it separately. {error}"
+  ],
+  "请填写评论并选择新版本的代码行。": [
+    "请填写评论并选择新版本的代码行。",
+    "Enter a comment and select a line in the new revision."
+  ],
+  "合并方式无效。": [
+    "合并方式无效。",
+    "Invalid merge method."
+  ],
+  "GitLab 的 Rebase 必须先单独执行并重新审阅，再按项目合并策略合并。": [
+    "GitLab 的 Rebase 必须先单独执行并重新审阅，再按项目合并策略合并。",
+    "For GitLab, rebase separately and review again before merging with the project's merge policy."
+  ],
+  "所选行不在当前 Diff 的新版本中，请在代码差异中选择有效行。": [
+    "所选行不在当前 Diff 的新版本中，请在代码差异中选择有效行。",
+    "The selected line is not in the new revision of this diff. Select a valid line in the code changes."
+  ],
+  "正在加载 Pull Requests…": [
+    "正在加载 Pull Requests…",
+    "Loading pull requests…"
+  ],
+  "配置账号及仓库后，点击 Refresh。": [
+    "配置账号及仓库后，点击 Refresh。",
+    "Configure an account and repository, then click Refresh."
+  ],
+  "正在读取评审详情…": [
+    "正在读取评审详情…",
+    "Loading review details…"
+  ],
+  "使用已保存的令牌，或输入新令牌": [
+    "使用已保存的令牌，或输入新令牌",
+    "Use the saved token, or enter a new token"
+  ],
+  "令牌保存在 Windows 凭据管理器，项目配置仅保存服务地址与仓库。": [
+    "令牌保存在 Windows 凭据管理器，项目配置仅保存服务地址与仓库。",
+    "Tokens are stored in Windows Credential Manager. Project settings store only the service URL and repository."
+  ],
+  "请填写账号、有效的 HTTPS 服务地址和仓库路径。": [
+    "请填写账号、有效的 HTTPS 服务地址和仓库路径。",
+    "Enter an account, a valid HTTPS service URL, and a repository path."
+  ],
+  "仓库设置已保存。": [
+    "仓库设置已保存。",
+    "Repository settings saved."
+  ],
+  "已移除该服务的应用凭据。": [
+    "已移除该服务的应用凭据。",
+    "The saved credential for this service was removed."
+  ],
+  "正在验证账号…": [
+    "正在验证账号…",
+    "Verifying account…"
+  ],
+  "请输入标题，并选择不同的源分支和目标分支。": [
+    "请输入标题，并选择不同的源分支和目标分支。",
+    "Enter a title and choose different source and target branches."
+  ],
+  "重新打开": [
+    "重新打开",
+    "Reopen"
+  ],
+  "解决": [
+    "解决",
+    "Resolve"
+  ],
+  "发布评论": [
+    "发布评论",
+    "Post comment"
+  ],
+  "发布这条代码评论": [
+    "发布这条代码评论",
+    "Publish this inline comment"
+  ],
+  "上次评审提交未确认。请先检查服务端评论和草稿，避免重复发布。": [
+    "上次评审提交未确认。请先检查服务端评论和草稿，避免重复发布。",
+    "The previous review submission is unconfirmed. Check server-side comments and drafts before resubmitting."
+  ],
+  "已核对未发布，允许重新提交": [
+    "已核对未发布，允许重新提交",
+    "Verified not published — allow resubmission"
+  ],
+  "已确认发布，清除本地草稿": [
+    "已确认发布，清除本地草稿",
+    "Verified published — clear local drafts"
+  ],
+  "请求 GitLab 变基源分支；完成后需重新刷新、审阅并合并。": [
+    "请求 GitLab 变基源分支；完成后需重新刷新、审阅并合并。",
+    "Ask GitLab to rebase the source branch? Refresh and review again before merging."
+  ],
+  "正在提交到托管服务…": [
+    "正在提交到托管服务…",
+    "Submitting to hosting service…"
+  ],
+  "版本引用无效。": [
+    "版本引用无效。",
+    "Invalid revision name."
+  ],
+  "工作区有改动，请先提交或 Stash，再执行此操作。": [
+    "工作区有改动，请先提交或 Stash，再执行此操作。",
+    "The working tree has changes. Commit or stash them before continuing."
+  ],
+  "目标版本会覆盖被忽略的文件或目录：{file}。请先移动或备份该文件。": [
+    "目标版本会覆盖被忽略的文件或目录：{file}。请先移动或备份该文件。",
+    "The target revision would overwrite an ignored file or directory: {file}. Move or back it up first."
+  ],
+  "请先配置上游分支。": [
+    "请先配置上游分支。",
+    "The upstream is not on a remote-tracking branch."
+  ],
+  "上游配置不完整。": [
+    "上游配置不完整。",
+    "The configured upstream is incomplete."
+  ],
+  "上游必须是已配置远端的分支。": [
+    "上游必须是已配置远端的分支。",
+    "The upstream belongs to a different remote than the configured one."
+  ],
+  "拉取期间当前分支发生变化，请刷新后重试。": [
+    "拉取期间当前分支发生变化，请刷新后重试。",
+    "The current branch changed during fetch. Refresh and retry."
+  ],
+  "没有可以继续或中止的 Git 操作。": [
+    "没有可以继续或中止的 Git 操作。",
+    "There is no Git operation to continue or abort."
+  ],
+  "请选择已配置远端。": [
+    "请选择已配置远端。",
+    "Select a remote for fetching history."
+  ],
+  "该仓库已经包含完整历史。": [
+    "该仓库已经包含完整历史。",
+    "This repository already has complete history."
+  ],
+  "请先选择文件。": [
+    "请先选择文件。",
+    "The index contains unmerged files."
+  ],
+  "Stash 已变化，请刷新。": [
+    "Stash 已变化，请刷新。",
+    "The stash changed. Refresh the list."
+  ],
+  "没有 Stash。": [
+    "没有 Stash。",
+    "There are no stashes."
+  ],
+  "Shelve 需要仓库已有初始提交。": [
+    "Shelve 需要仓库已有初始提交。",
+    "Shelving requires an initial commit."
+  ],
+  "没有已跟踪的修改可 Shelve；新文件请先暂存。": [
+    "没有已跟踪的修改可 Shelve；新文件请先暂存。",
+    "There are no tracked changes to shelve. Stage new files first."
+  ],
+  "Shelf 已变化，请刷新。": [
+    "Shelf 已变化，请刷新。",
+    "The Shelf changed. Refresh the list."
+  ],
+  "补丁目标必须为不存在的绝对文件路径。": [
+    "补丁目标必须为不存在的绝对文件路径。",
+    "The patch destination must be a new absolute file path."
+  ],
+  "请选择已有 Worktree 的绝对目录。": [
+    "请选择已有 Worktree 的绝对目录。",
+    "Choose the absolute directory of an existing worktree."
+  ],
+  "目标必须为父目录存在的新绝对路径。": [
+    "目标必须为父目录存在的新绝对路径。",
+    "The target must be a new absolute path with an existing parent directory."
+  ],
+  "不能移动主工作树、已锁定或失效的工作树。": [
+    "不能移动主工作树、已锁定或失效的工作树。",
+    "Cannot move the main, linked, locked, or missing worktree."
+  ],
+  "不能移动主工作树、当前工作树、已锁定或失效的工作树。": [
+    "不能移动主工作树、当前工作树、已锁定或失效的工作树。",
+    "Cannot move the main or current worktree, a directory link, or a locked or missing worktree."
+  ],
+  "评审远端或引用无效。": [
+    "评审远端或引用无效。",
+    "Invalid review remote or reference."
+  ],
+  "远端评审提交与已审阅版本不同，请刷新评审后再 Checkout。": [
+    "远端评审提交与已审阅版本不同，请刷新评审后再 Checkout。",
+    "The remote review commit differs from the reviewed revision. Refresh and review before checking it out."
+  ],
+  "Amend 需要已有提交与提交说明。": [
+    "Amend 需要已有提交与提交说明。",
+    "Amend requires an existing commit and a commit message."
+  ],
+  "Merge 不支持 Skip。": [
+    "Merge 不支持 Skip。",
+    "Merge does not support Skip."
+  ],
+  "仍有未解决冲突，请选择冲突版本并标记已解决。": [
+    "仍有未解决冲突，请选择冲突版本并标记已解决。",
+    "Unresolved conflicts remain. Choose a version or mark the files resolved first."
+  ],
+  "请选择当前或传入版本。": [
+    "请选择当前或传入版本。",
+    "Select one of the current conflict versions."
+  ],
+  "标签名称无效。": [
+    "标签名称无效。",
+    "Invalid tag name."
+  ],
+  "远端名称或地址无效。": [
+    "远端名称或地址无效。",
+    "Invalid remote name or URL."
+  ],
+  "远端已不存在。": [
+    "远端已不存在。",
+    "The remote no longer exists."
+  ],
+  "文件已不在改动列表。": [
+    "文件已不在改动列表。",
+    "The file is no longer in the changes list."
+  ],
+  "未跟踪文件不执行不可恢复删除，请在资源管理器中处理。": [
+    "未跟踪文件不执行不可恢复删除，请在资源管理器中处理。",
+    "Untracked files are not deleted here. Manage them in File Explorer."
+  ],
+  "此类改动请按整文件操作。": [
+    "此类改动请按整文件操作。",
+    "Handle renames as complete files."
+  ],
+  "没有文本差异块。": [
+    "没有文本差异块。",
+    "There are no text change blocks."
+  ],
+  "差异块已不存在。": [
+    "差异块已不存在。",
+    "This change block no longer exists."
+  ],
+  "请选择已有的补丁文件。": [
+    "请选择已有的补丁文件。",
+    "Choose an existing patch file."
+  ],
+  "请选择登记的关联 Worktree。": [
+    "请选择登记的关联 Worktree。",
+    "Choose a registered linked worktree."
+  ],
+  "请选择绝对目录。": [
+    "请选择绝对目录。",
+    "Choose an absolute directory path."
+  ],
+  "Clone 需要新目录和有效地址。": [
+    "Clone 需要新目录和有效地址。",
+    "Cloning requires an empty directory and a valid URL."
+  ],
+  "目标目录无效。": [
+    "目标目录无效。",
+    "Invalid destination directory."
+  ],
+  "Init 需要一个已存在的目录。": [
+    "Init 需要一个已存在的目录。",
+    "Initialization requires an existing directory."
+  ],
+  "该目录已位于 Git 仓库中。": [
+    "该目录已位于 Git 仓库中。",
+    "This directory is already inside a Git repository."
+  ],
+  "远端分支包含本地没有的提交。先选择更新方式，解决冲突后重新审阅推送。": [
+    "远端分支包含本地没有的提交。先选择更新方式，解决冲突后重新审阅推送。",
+    "The remote branch has commits missing locally. Choose an update method, resolve conflicts, then review the push again."
+  ],
+  "推送目标不是当前上游，不能直接更新当前分支。请先 Fetch 并比较目标分支。": [
+    "推送目标不是当前上游，不能直接更新当前分支。请先 Fetch 并比较目标分支。",
+    "The push target is not the current upstream. Fetch and compare the target branch before updating."
+  ],
+  "正在准备推送…": [
+    "正在准备推送…",
+    "Preparing push…"
+  ],
+  "正在读取待推送提交…": [
+    "正在读取待推送提交…",
+    "Loading outgoing commits…"
+  ],
+  "选择远端与目标分支，然后审阅待推送提交。": [
+    "选择远端与目标分支，然后审阅待推送提交。",
+    "Choose a remote and target branch, then review the outgoing commits."
+  ],
+  "依据本地远端跟踪引用。最多显示 100 条提交；先 Fetch 可更新引用。": [
+    "依据本地远端跟踪引用。最多显示 100 条提交；先 Fetch 可更新引用。",
+    "Based on local remote-tracking refs; up to 100 commits. Fetch to update these refs."
+  ],
+  "没有待推送的提交。": [
+    "没有待推送的提交。",
+    "No outgoing commits."
+  ],
+  "正在读取待推送提交的文件…": [
+    "正在读取待推送提交的文件…",
+    "Loading files in the outgoing commit…"
+  ],
+  "选择提交以查看改动文件": [
+    "选择提交以查看改动文件",
+    "Select a commit to view changed files"
+  ],
+  "将改写远端分支；远端提交与本次审阅不一致时会拒绝推送。": [
+    "将改写远端分支；远端提交与本次审阅不一致时会拒绝推送。",
+    "This rewrites the remote branch. The push will be rejected if the remote changes after this review."
+  ],
+  "该范围包含合并提交。请先选择一段线性历史，避免展开并改变合并语义。": [
+    "该范围包含合并提交。请先选择一段线性历史，避免展开并改变合并语义。",
+    "This range contains merge commits. Select a linear history; merges will not be flattened automatically."
+  ],
+  "请将交互式变基范围缩小到 500 个提交以内。": [
+    "请将交互式变基范围缩小到 500 个提交以内。",
+    "Limit the interactive rebase to 500 commits."
+  ],
+  "所选基点之后没有提交。": [
+    "所选基点之后没有提交。",
+    "There are no commits after the selected base."
+  ],
+  "交互式变基需要干净工作区。": [
+    "交互式变基需要干净工作区。",
+    "Interactive rebase requires a clean working tree."
+  ],
+  "HEAD 已变化，请重新准备变基。": [
+    "HEAD 已变化，请重新准备变基。",
+    "HEAD changed. Prepare the rebase plan again."
+  ],
+  "提交范围已变化或出现重复。删除提交请选择 Drop。": [
+    "提交范围已变化或出现重复。删除提交请选择 Drop。",
+    "The commit range changed. Commits cannot be duplicated; use Drop to remove a commit."
+  ],
+  "变基动作无效。": [
+    "变基动作无效。",
+    "Invalid rebase action."
+  ],
+  "Squash/Fixup 前必须有保留的提交。": [
+    "Squash/Fixup 前必须有保留的提交。",
+    "Squash/Fixup requires a preceding retained commit."
+  ],
+  "Reword 的提交说明不能为空。": [
+    "Reword 的提交说明不能为空。",
+    "Reword requires a non-empty commit message."
+  ],
+  "无法保存变基计划，请先结束已有变基：{e}": [
+    "无法保存变基计划，请先结束已有变基：{e}",
+    "Cannot create the rebase plan. Finish any existing rebase first: {e}"
+  ],
+  "计划路径无效。": [
+    "计划路径无效。",
+    "Invalid plan path."
+  ],
+  "Git 编辑目标与变基计划不匹配。": [
+    "Git 编辑目标与变基计划不匹配。",
+    "The Git editor target does not match the rebase plan."
+  ],
+  "从上到下重放。Reword 修改说明，Squash/Fixup 合入前一个保留的提交，Drop 丢弃该提交。": [
+    "从上到下重放。Reword 修改说明，Squash/Fixup 合入前一个保留的提交，Drop 丢弃该提交。",
+    "Commits are replayed from top to bottom. Reword changes the message; Squash/Fixup combines with the preceding retained commit; Drop removes a commit."
+  ],
+  "这会改写所选提交的历史。遇到冲突会暂停，可在 Git 菜单继续、跳过或中止。": [
+    "这会改写所选提交的历史。遇到冲突会暂停，可在 Git 菜单继续、跳过或中止。",
+    "This rewrites the selected history. Conflicts pause the operation; continue, skip, or abort from the Git menu."
+  ],
+  "请选择当前仓库中的文件。": [
+    "请选择当前仓库中的文件。",
+    "Choose a file inside the current repository."
+  ],
+  "文件路径编码无效。": [
+    "文件路径编码无效。",
+    "Invalid file path encoding."
+  ],
+  "未知文件视图。": [
+    "未知文件视图。",
+    "Unknown file view."
+  ],
+  "未知查看操作": [
+    "未知查看操作",
+    "Unknown inspection operation"
+  ],
+  "打开 Git 仓库 / Worktree": [
+    "打开 Git 仓库 / Worktree",
+    "Open Git repository / worktree"
+  ],
+  "就绪": [
+    "就绪",
+    "Ready"
+  ],
+  "正在打开仓库…": [
+    "正在打开仓库…",
+    "Opening repository…"
+  ],
+  "正在执行 Git 操作…": [
+    "正在执行 Git 操作…",
+    "Running Git operation…"
+  ],
+  "正在刷新…": [
+    "正在刷新…",
+    "Refreshing…"
+  ],
+  "正在更新文件差异…": [
+    "正在更新文件差异…",
+    "Refreshing file changes…"
+  ],
+  "正在读取日志…": [
+    "正在读取日志…",
+    "Loading history…"
+  ],
+  "正在更新 Worktrees…": [
+    "正在更新 Worktrees…",
+    "Refreshing worktrees…"
+  ],
+  "正在更新 Shelf…": [
+    "正在更新 Shelf…",
+    "Refreshing Shelf…"
+  ],
+  "正在读取冲突的三个版本…": [
+    "正在读取冲突的三个版本…",
+    "Loading all conflict versions…"
+  ],
+  "正在读取差异…": [
+    "正在读取差异…",
+    "Loading changes…"
+  ],
+  "此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。": [
+    "此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。",
+    "This diff exceeds the text preview limit (2 MiB, 20,000 lines, or 2,000 characters per line). Handle the complete file or open it in File Explorer. Truncated code is not displayed."
+  ],
+  "正在准备代码高亮…": [
+    "正在准备代码高亮…",
+    "Highlighting code…"
+  ],
+  "正在刷新评审…": [
+    "正在刷新评审…",
+    "Refresh complete"
+  ],
+  "操作未完成，请刷新检查": [
+    "操作未完成，请刷新检查",
+    "Operation incomplete; refresh to check"
+  ],
+  "打开项目": [
+    "打开项目",
+    "Open project"
+  ],
+  "正在切换项目…": [
+    "正在切换项目…",
+    "Switching project…"
+  ],
+  "打开…": [
+    "打开…",
+    "Open…"
+  ],
+  "Ctrl+O · 打开仓库或 Worktree": [
+    "Ctrl+O · 打开仓库或 Worktree",
+    "Ctrl+O · Open repository or worktree"
+  ],
+  "请选择仓库目录": [
+    "请选择仓库目录",
+    "Select a repository directory"
+  ],
+  "切换到分支 {branch}？": [
+    "切换到分支 {branch}？",
+    "Switch to branch {branch}?"
+  ],
+  "从上游拉取并快进当前分支？": [
+    "从上游拉取并快进当前分支？",
+    "Pull from upstream and fast-forward the current branch?"
+  ],
+  "刷新": [
+    "刷新",
+    "Refresh"
+  ],
+  "在文件资源管理器中显示": [
+    "在文件资源管理器中显示",
+    "Show in File Explorer"
+  ],
+  "Unstage · 取消暂存": [
+    "Unstage · 取消暂存",
+    "Unstage"
+  ],
+  "Stage · 暂存": [
+    "Stage · 暂存",
+    "Stage"
+  ],
+  "解决冲突": [
+    "解决冲突",
+    "Resolve conflicts"
+  ],
+  "取消暂存": [
+    "取消暂存",
+    "Unstage"
+  ],
+  "暂存": [
+    "暂存",
+    "Stage"
+  ],
+  "筛选文件…": [
+    "筛选文件…",
+    "Filter files…"
+  ],
+  "暂存全部": [
+    "暂存全部",
+    "Stage All"
+  ],
+  "取消全部暂存": [
+    "取消全部暂存",
+    "Unstage All"
+  ],
+  "对选中文件执行该 Git 操作？": [
+    "对选中文件执行该 Git 操作？",
+    "Run this Git operation on the selected files?"
+  ],
+  "正在读取文件历史…": [
+    "正在读取文件历史…",
+    "Loading file history…"
+  ],
+  "丢弃 {file} 的未暂存修改，恢复为暂存区版本？": [
+    "丢弃 {file} 的未暂存修改，恢复为暂存区版本？",
+    "Discard unstaged changes in {file} and restore the staged version?"
+  ],
+  "使用 {side} 整个版本覆盖冲突文件 {file} 并标记已解决？变基时 ours 是目标分支，theirs 是正在重放的提交。": [
+    "使用 {side} 整个版本覆盖冲突文件 {file} 并标记已解决？变基时 ours 是目标分支，theirs 是正在重放的提交。",
+    "Replace {file} with the complete {side} version and mark it resolved? During rebase, ours is the target branch and theirs is the replayed commit."
+  ],
+  "已在外部完成冲突处理，将选中文件暂存并标记已解决？": [
+    "已在外部完成冲突处理，将选中文件暂存并标记已解决？",
+    "Stage the selected files and mark them resolved after resolving conflicts externally?"
+  ],
+  "正在定位文件…": [
+    "正在定位文件…",
+    "Locating file…"
+  ],
+  "提交说明…": [
+    "提交说明…",
+    "Commit message…"
+  ],
+  "所有冲突已经解决，继续当前 Git 操作？": [
+    "所有冲突已经解决，继续当前 Git 操作？",
+    "All conflicts have been resolved. Continue the current Git operation?"
+  ],
+  "正在读取上次提交说明…": [
+    "正在读取上次提交说明…",
+    "Loading previous commit message…"
+  ],
+  "Amend 将改写上一次提交，提交哈希会变化。已推送提交需要重新审阅后才能推送。": [
+    "Amend 将改写上一次提交，提交哈希会变化。已推送提交需要重新审阅后才能推送。",
+    "Amend rewrites the previous commit and changes its hash. Published commits require review before a force push."
+  ],
+  "正在读取 Worktree…": [
+    "正在读取 Worktree…",
+    "Loading worktrees…"
+  ],
+  "正在筛选日志…": [
+    "正在筛选日志…",
+    "Filtering history…"
+  ],
+  "加载更多提交": [
+    "加载更多提交",
+    "Load More Commits"
+  ],
+  "正在读取更多日志…": [
+    "正在读取更多日志…",
+    "Loading more history…"
+  ],
+  "正在读取提交文件…": [
+    "正在读取提交文件…",
+    "Loading commit files…"
+  ],
+  "切换到本地分支 {name}？": [
+    "切换到本地分支 {name}？",
+    "Switch to local branch {name}?"
+  ],
+  "删除当前仓库的全部 Stash？不会修改工作文件，此操作不能从 Stash 列表撤销。": [
+    "删除当前仓库的全部 Stash？不会修改工作文件，此操作不能从 Stash 列表撤销。",
+    "Delete every stash in this repository? Working files are kept. This cannot be undone from the stash list."
+  ],
+  "正在读取 Stash 差异…": [
+    "正在读取 Stash 差异…",
+    "Loading stash changes…"
+  ],
+  "应用 {reference}？保留该 Stash。": [
+    "应用 {reference}？保留该 Stash。",
+    "Apply {reference} and keep the stash?"
+  ],
+  "删除 {reference}：{message}？此操作不可撤销。": [
+    "删除 {reference}：{message}？此操作不可撤销。",
+    "Delete {reference}: {message}? This cannot be undone."
+  ],
+  "应用 {reference}，成功后删除记录？": [
+    "应用 {reference}，成功后删除记录？",
+    "Apply {reference} and delete the entry after success?"
+  ],
+  "打开": [
+    "打开",
+    "Open"
+  ],
+  "正在打开 Worktree…": [
+    "正在打开 Worktree…",
+    "Opening worktree…"
+  ],
+  "解锁": [
+    "解锁",
+    "Unlock"
+  ],
+  "锁定": [
+    "锁定",
+    "Lock"
+  ],
+  "移除…": [
+    "移除…",
+    "Remove…"
+  ],
+  "确认 Git 操作": [
+    "确认 Git 操作",
+    "Confirm Git Operation"
+  ],
+  "确认": [
+    "确认",
+    "Confirm"
+  ],
+  "取消": [
+    "取消",
+    "Cancel"
+  ],
+  "新工作目录（绝对路径）": [
+    "新工作目录（绝对路径）",
+    "New working directory (absolute path)"
+  ],
+  "请填写必填项；工作目录需要使用绝对路径。": [
+    "请填写必填项；工作目录需要使用绝对路径。",
+    "Complete the required fields. The working directory must be an absolute path."
+  ],
+  "正在读取推送预览…": [
+    "正在读取推送预览…",
+    "Loading push preview…"
+  ],
+  "项目": [
+    "项目",
+    "Projects"
+  ],
+  "打开的仓库会显示在这里": [
+    "打开的仓库会显示在这里",
+    "Repositories you open will appear here"
+  ],
+  "打开仓库，查看改动与提交历史": [
+    "打开仓库，查看改动与提交历史",
+    "Open a repository to review changes and commit history"
+  ],
+  "打开本地仓库…": [
+    "打开本地仓库…",
+    "Open Local Repository…"
+  ],
+  "请选择仓库或 Worktree 目录": [
+    "请选择仓库或 Worktree 目录",
+    "Select a repository or worktree directory"
+  ],
+  "从远端克隆…": [
+    "从远端克隆…",
+    "Clone Repository…"
+  ],
+  "创建 Git 仓库…": [
+    "创建 Git 仓库…",
+    "Create Git Repository…"
+  ],
+  "Ctrl+O  打开仓库或 Worktree": [
+    "Ctrl+O  打开仓库或 Worktree",
+    "Ctrl+O  Open repository or worktree"
+  ],
+  "(new branch)": [
+    "（新分支）",
+    "(new branch)"
+  ],
+  "+ New Branch": [
+    "+ 新建分支",
+    "+ New Branch"
+  ],
+  "+ New Worktree…": [
+    "+ 新建工作树…",
+    "+ New Worktree…"
+  ],
+  "API URL": [
+    "API 地址",
+    "API URL"
+  ],
+  "APPROVE": [
+    "批准",
+    "APPROVE"
+  ],
+  "COMMENT": [
+    "评论",
+    "COMMENT"
+  ],
+  "REQUEST_CHANGES": [
+    "请求修改",
+    "REQUEST_CHANGES"
+  ],
+  "Abort Operation…": [
+    "中止操作…",
+    "Abort Operation…"
+  ],
+  "Accept Deletion…": [
+    "接受删除…",
+    "Accept Deletion…"
+  ],
+  "Accept Theirs": [
+    "接受对方版本",
+    "Accept Theirs"
+  ],
+  "Accept Yours": [
+    "接受本地版本",
+    "Accept Yours"
+  ],
+  "Accept…": [
+    "接受…",
+    "Accept…"
+  ],
+  "Access token": [
+    "访问令牌",
+    "Access token"
+  ],
+  "Account username": [
+    "账号名称",
+    "Account username"
+  ],
+  "Accounts — GitHub / GitLab": [
+    "账号 — GitHub / GitLab",
+    "Accounts — GitHub / GitLab"
+  ],
+  "Accounts…": [
+    "账号…",
+    "Accounts…"
+  ],
+  "Add Remote": [
+    "添加远端",
+    "Add Remote"
+  ],
+  "Add to Review": [
+    "添加到评审",
+    "Add to Review"
+  ],
+  "Add without Content": [
+    "标记为待添加",
+    "Add without Content"
+  ],
+  "After · YYYY-MM-DD": [
+    "起始日期 · YYYY-MM-DD",
+    "After · YYYY-MM-DD"
+  ],
+  "All branches": [
+    "所有分支",
+    "All branches"
+  ],
+  "Amend": [
+    "修订上次提交",
+    "Amend"
+  ],
+  "Amend Commit": [
+    "修订提交",
+    "Amend Commit"
+  ],
+  "Annotate": [
+    "逐行追溯",
+    "Annotate"
+  ],
+  "Annotate / Blame": [
+    "逐行追溯",
+    "Annotate / Blame"
+  ],
+  "Annotate — {file}": [
+    "逐行追溯 — {file}",
+    "Annotate — {file}"
+  ],
+  "Apply": [
+    "应用",
+    "Apply"
+  ],
+  "Apply Patch": [
+    "应用补丁",
+    "Apply Patch"
+  ],
+  "Apply and Mark Resolved…": [
+    "应用并标记已解决…",
+    "Apply and Mark Resolved…"
+  ],
+  "Author": [
+    "作者",
+    "Author"
+  ],
+  "Base": [
+    "基准版本",
+    "Base"
+  ],
+  "Base revision": [
+    "基准版本",
+    "Base revision"
+  ],
+  "Before · YYYY-MM-DD": [
+    "结束日期 · YYYY-MM-DD",
+    "Before · YYYY-MM-DD"
+  ],
+  "Branch from Commit": [
+    "从提交创建分支",
+    "Branch from Commit"
+  ],
+  "Branch name": [
+    "分支名称",
+    "Branch name"
+  ],
+  "Branches": [
+    "分支",
+    "Branches"
+  ],
+  "Cancel": [
+    "取消",
+    "Cancel"
+  ],
+  "Changed Files": [
+    "改动文件",
+    "Changed Files"
+  ],
+  "Checkout Review Branch…": [
+    "检出评审分支…",
+    "Checkout Review Branch…"
+  ],
+  "Checkout Revision…": [
+    "检出此版本…",
+    "Checkout Revision…"
+  ],
+  "Checkout as New Local Branch…": [
+    "检出为新本地分支…",
+    "Checkout as New Local Branch…"
+  ],
+  "Checkout remote": [
+    "检出来源远端",
+    "Checkout remote"
+  ],
+  "Cherry-pick": [
+    "拣选提交",
+    "Cherry-pick"
+  ],
+  "Clear": [
+    "清除",
+    "Clear"
+  ],
+  "Clear Stashes…": [
+    "清空贮藏…",
+    "Clear Stashes…"
+  ],
+  "Clone": [
+    "克隆",
+    "Clone"
+  ],
+  "Close…": [
+    "关闭…",
+    "Close…"
+  ],
+  "Comment on line {number}…": [
+    "评论第 {number} 行…",
+    "Comment on line {number}…"
+  ],
+  "Comment…": [
+    "发表评论…",
+    "Comment…"
+  ],
+  "Commit": [
+    "提交",
+    "Commit"
+  ],
+  "Commit / branch": [
+    "提交或分支",
+    "Commit / branch"
+  ],
+  "Commit Message": [
+    "提交说明",
+    "Commit Message"
+  ],
+  "Commit and Push…": [
+    "提交并推送…",
+    "Commit and Push…"
+  ],
+  "Commit · Alt+0": [
+    "提交 · Alt+0",
+    "Commit · Alt+0"
+  ],
+  "Commits": [
+    "提交列表",
+    "Commits"
+  ],
+  "Compare": [
+    "比较",
+    "Compare"
+  ],
+  "Compare Revisions": [
+    "比较版本",
+    "Compare Revisions"
+  ],
+  "Compare with HEAD": [
+    "与 HEAD 比较",
+    "Compare with HEAD"
+  ],
+  "Confirm": [
+    "确认",
+    "Confirm"
+  ],
+  "Confirm Remote Action": [
+    "确认远端操作",
+    "Confirm Remote Action"
+  ],
+  "Conflict": [
+    "冲突",
+    "Conflict"
+  ],
+  "Continue Operation": [
+    "继续操作",
+    "Continue Operation"
+  ],
+  "Continue Operation…": [
+    "继续操作…",
+    "Continue Operation…"
+  ],
+  "Continue…": [
+    "继续…",
+    "Continue…"
+  ],
+  "Copy Line": [
+    "复制此行",
+    "Copy Line"
+  ],
+  "Copy Patch": [
+    "复制补丁",
+    "Copy Patch"
+  ],
+  "Copy Revision Number": [
+    "复制提交哈希",
+    "Copy Revision Number"
+  ],
+  "Copy Visible Revision": [
+    "复制当前版本",
+    "Copy Visible Revision"
+  ],
+  "Create": [
+    "创建",
+    "Create"
+  ],
+  "Create Pull / Merge Request": [
+    "创建拉取 / 合并请求",
+    "Create Pull / Merge Request"
+  ],
+  "Create Repository": [
+    "创建仓库",
+    "Create Repository"
+  ],
+  "Create Tag": [
+    "创建标签",
+    "Create Tag"
+  ],
+  "Create new branch": [
+    "创建新分支",
+    "Create new branch"
+  ],
+  "Create…": [
+    "创建…",
+    "Create…"
+  ],
+  "Date": [
+    "日期",
+    "Date"
+  ],
+  "Delete Tag": [
+    "删除标签",
+    "Delete Tag"
+  ],
+  "Delete…": [
+    "删除…",
+    "Delete…"
+  ],
+  "Description": [
+    "描述",
+    "Description"
+  ],
+  "Diff": [
+    "差异",
+    "Diff"
+  ],
+  "Diff Preview": [
+    "差异预览",
+    "Diff Preview"
+  ],
+  "Drop…": [
+    "删除贮藏…",
+    "Drop…"
+  ],
+  "Edit Remote": [
+    "编辑远端",
+    "Edit Remote"
+  ],
+  "Export Staged Patch": [
+    "导出暂存区补丁",
+    "Export Staged Patch"
+  ],
+  "Export Working Patch": [
+    "导出工作区补丁",
+    "Export Working Patch"
+  ],
+  "Fetch": [
+    "获取",
+    "Fetch"
+  ],
+  "File History": [
+    "文件历史",
+    "File History"
+  ],
+  "Filter": [
+    "筛选",
+    "Filter"
+  ],
+  "Force Push with Lease": [
+    "强制推送（校验远端版本）",
+    "Force Push with Lease"
+  ],
+  "Force Push…": [
+    "强制推送…",
+    "Force Push…"
+  ],
+  "Hash": [
+    "哈希",
+    "Hash"
+  ],
+  "History — {file}": [
+    "历史 — {file}",
+    "History — {file}"
+  ],
+  "Index": [
+    "暂存区",
+    "Index"
+  ],
+  "Init": [
+    "初始化仓库",
+    "Init"
+  ],
+  "Interactive Rebase": [
+    "交互式变基",
+    "Interactive Rebase"
+  ],
+  "Interactively Rebase Commits after This…": [
+    "交互式变基此后的提交…",
+    "Interactively Rebase Commits after This…"
+  ],
+  "Line Comment…": [
+    "发表行内评论…",
+    "Line Comment…"
+  ],
+  "Local": [
+    "本地",
+    "Local"
+  ],
+  "Local Branches": [
+    "本地分支",
+    "Local Branches"
+  ],
+  "Lock": [
+    "锁定",
+    "Lock"
+  ],
+  "Log": [
+    "日志",
+    "Log"
+  ],
+  "Mark Resolved…": [
+    "标记为已解决…",
+    "Mark Resolved…"
+  ],
+  "Maximize": [
+    "最大化",
+    "Maximize"
+  ],
+  "Merge": [
+    "合并",
+    "Merge"
+  ],
+  "Merge Conflicts": [
+    "合并冲突",
+    "Merge Conflicts"
+  ],
+  "Merge and Review Push…": [
+    "合并后审阅推送…",
+    "Merge and Review Push…"
+  ],
+  "Merge into Current": [
+    "合并到当前分支",
+    "Merge into Current"
+  ],
+  "Merge…": [
+    "合并…",
+    "Merge…"
+  ],
+  "Message": [
+    "说明",
+    "Message"
+  ],
+  "Move Worktree": [
+    "移动工作树",
+    "Move Worktree"
+  ],
+  "Move…": [
+    "移动…",
+    "Move…"
+  ],
+  "New Branch": [
+    "新建分支",
+    "New Branch"
+  ],
+  "New Branch from Here…": [
+    "从此处新建分支…",
+    "New Branch from Here…"
+  ],
+  "New Branch…": [
+    "新建分支…",
+    "New Branch…"
+  ],
+  "New Pull Request…": [
+    "新建拉取请求…",
+    "New Pull Request…"
+  ],
+  "New Tag…": [
+    "新建标签…",
+    "New Tag…"
+  ],
+  "New Worktree": [
+    "新建工作树",
+    "New Worktree"
+  ],
+  "New branch name": [
+    "新分支名称",
+    "New branch name"
+  ],
+  "New line": [
+    "新版本行号",
+    "New line"
+  ],
+  "Next": [
+    "下一页",
+    "Next"
+  ],
+  "Next Difference · F7": [
+    "下一处差异 · F7",
+    "Next Difference · F7"
+  ],
+  "Open": [
+    "打开",
+    "Open"
+  ],
+  "Path": [
+    "路径",
+    "Path"
+  ],
+  "Pop…": [
+    "应用并删除…",
+    "Pop…"
+  ],
+  "Previous": [
+    "上一页",
+    "Previous"
+  ],
+  "Previous Difference · Shift+F7": [
+    "上一处差异 · Shift+F7",
+    "Previous Difference · Shift+F7"
+  ],
+  "Prune Missing Worktrees…": [
+    "清理失效工作树…",
+    "Prune Missing Worktrees…"
+  ],
+  "Pull Requests": [
+    "拉取请求",
+    "Pull Requests"
+  ],
+  "Push": [
+    "推送",
+    "Push"
+  ],
+  "Push Commits": [
+    "推送提交",
+    "Push Commits"
+  ],
+  "Push Rejected": [
+    "推送被拒绝",
+    "Push Rejected"
+  ],
+  "Rebase": [
+    "变基",
+    "Rebase"
+  ],
+  "Rebase Current onto Selected": [
+    "将当前分支变基到所选分支",
+    "Rebase Current onto Selected"
+  ],
+  "Rebase Source…": [
+    "变基源分支…",
+    "Rebase Source…"
+  ],
+  "Rebase and Review Push…": [
+    "变基后审阅推送…",
+    "Rebase and Review Push…"
+  ],
+  "Reflog": [
+    "引用日志",
+    "Reflog"
+  ],
+  "Refresh": [
+    "刷新",
+    "Refresh"
+  ],
+  "Remote": [
+    "远端",
+    "Remote"
+  ],
+  "Remote name": [
+    "远端名称",
+    "Remote name"
+  ],
+  "Remotes": [
+    "远端列表",
+    "Remotes"
+  ],
+  "Remove": [
+    "移除",
+    "Remove"
+  ],
+  "Remove Remote": [
+    "移除远端",
+    "Remove Remote"
+  ],
+  "Remove Saved Token": [
+    "移除已保存令牌",
+    "Remove Saved Token"
+  ],
+  "Rename Branch": [
+    "重命名分支",
+    "Rename Branch"
+  ],
+  "Rename…": [
+    "重命名…",
+    "Rename…"
+  ],
+  "Reopen…": [
+    "重新打开…",
+    "Reopen…"
+  ],
+  "Repair Worktree": [
+    "修复工作树",
+    "Repair Worktree"
+  ],
+  "Reply using message below…": [
+    "使用下方内容回复…",
+    "Reply using message below…"
+  ],
+  "Repository": [
+    "仓库",
+    "Repository"
+  ],
+  "Repository URL": [
+    "仓库地址",
+    "Repository URL"
+  ],
+  "Reset": [
+    "重置",
+    "Reset"
+  ],
+  "Reset Choice": [
+    "清除选择",
+    "Reset Choice"
+  ],
+  "Reset Current Branch to Here…": [
+    "将当前分支重置到此处…",
+    "Reset Current Branch to Here…"
+  ],
+  "Resolve Conflicts": [
+    "解决冲突",
+    "Resolve Conflicts"
+  ],
+  "Resolve: Accept Ours…": [
+    "解决冲突：接受本地版本…",
+    "Resolve: Accept Ours…"
+  ],
+  "Resolve: Accept Theirs…": [
+    "解决冲突：接受对方版本…",
+    "Resolve: Accept Theirs…"
+  ],
+  "Resolved": [
+    "已解决",
+    "Resolved"
+  ],
+  "Resolve…": [
+    "解决…",
+    "Resolve…"
+  ],
+  "Result": [
+    "合并结果",
+    "Result"
+  ],
+  "Return to Push": [
+    "返回推送",
+    "Return to Push"
+  ],
+  "Revert Commit": [
+    "撤销提交",
+    "Revert Commit"
+  ],
+  "Review Pull Request": [
+    "审阅拉取请求",
+    "Review Pull Request"
+  ],
+  "Review Target and Commits": [
+    "审阅目标与提交",
+    "Review Target and Commits"
+  ],
+  "Review…": [
+    "审阅…",
+    "Review…"
+  ],
+  "Rollback…": [
+    "回滚…",
+    "Rollback…"
+  ],
+  "Save Repository": [
+    "保存仓库设置",
+    "Save Repository"
+  ],
+  "Selected revision": [
+    "所选版本",
+    "Selected revision"
+  ],
+  "Set upstream after successful push": [
+    "推送成功后设置上游分支",
+    "Set upstream after successful push"
+  ],
+  "Shelf": [
+    "搁置",
+    "Shelf"
+  ],
+  "Shelf description": [
+    "搁置说明",
+    "Shelf description"
+  ],
+  "Shelve Changes": [
+    "搁置更改",
+    "Shelve Changes"
+  ],
+  "Shelve Changes…": [
+    "搁置更改…",
+    "Shelve Changes…"
+  ],
+  "Show Diff    Ctrl+D": [
+    "查看差异    Ctrl+D",
+    "Show Diff    Ctrl+D"
+  ],
+  "Show History": [
+    "查看历史",
+    "Show History"
+  ],
+  "Side-by-side": [
+    "并排比较",
+    "Side-by-side"
+  ],
+  "Skip Current Commit…": [
+    "跳过当前提交…",
+    "Skip Current Commit…"
+  ],
+  "Source branch": [
+    "源分支",
+    "Source branch"
+  ],
+  "Stage Directory": [
+    "暂存目录",
+    "Stage Directory"
+  ],
+  "Stage Hunk": [
+    "暂存此块",
+    "Stage Hunk"
+  ],
+  "Staged": [
+    "已暂存",
+    "Staged"
+  ],
+  "Start Rebase…": [
+    "开始变基…",
+    "Start Rebase…"
+  ],
+  "Stash": [
+    "贮藏",
+    "Stash"
+  ],
+  "Stash Changes": [
+    "贮藏更改",
+    "Stash Changes"
+  ],
+  "Stash Changes…": [
+    "贮藏更改…",
+    "Stash Changes…"
+  ],
+  "Stash Selected Files…": [
+    "贮藏所选文件…",
+    "Stash Selected Files…"
+  ],
+  "Stash as Branch": [
+    "从贮藏创建分支",
+    "Stash as Branch"
+  ],
+  "Stash reference": [
+    "贮藏引用",
+    "Stash reference"
+  ],
+  "Submit Review…": [
+    "提交评审…",
+    "Submit Review…"
+  ],
+  "Sync Submodules…": [
+    "同步子模块…",
+    "Sync Submodules…"
+  ],
+  "Tag name": [
+    "标签名称",
+    "Tag name"
+  ],
+  "Tags": [
+    "标签列表",
+    "Tags"
+  ],
+  "Target branch": [
+    "目标分支",
+    "Target branch"
+  ],
+  "Target revision": [
+    "目标版本",
+    "Target revision"
+  ],
+  "Text": [
+    "提交内容",
+    "Text"
+  ],
+  "Theirs": [
+    "对方版本",
+    "Theirs"
+  ],
+  "Title": [
+    "标题",
+    "Title"
+  ],
+  "Track Branch": [
+    "跟踪远端分支",
+    "Track Branch"
+  ],
+  "URL": [
+    "地址",
+    "URL"
+  ],
+  "Unified": [
+    "统一视图",
+    "Unified"
+  ],
+  "Unlock": [
+    "解锁",
+    "Unlock"
+  ],
+  "Unresolve…": [
+    "标记为未解决…",
+    "Unresolve…"
+  ],
+  "Unshallow": [
+    "获取完整历史",
+    "Unshallow"
+  ],
+  "Unshelve…": [
+    "恢复搁置…",
+    "Unshelve…"
+  ],
+  "Unstage Directory": [
+    "取消目录暂存",
+    "Unstage Directory"
+  ],
+  "Unstage Hunk": [
+    "取消暂存此块",
+    "Unstage Hunk"
+  ],
+  "Unstaged": [
+    "未暂存",
+    "Unstaged"
+  ],
+  "Unstash as…": [
+    "恢复贮藏为新分支…",
+    "Unstash as…"
+  ],
+  "Unversioned Files": [
+    "未跟踪文件",
+    "Unversioned Files"
+  ],
+  "Update Submodules…": [
+    "更新子模块…",
+    "Update Submodules…"
+  ],
+  "Update with Merge…": [
+    "通过合并更新…",
+    "Update with Merge…"
+  ],
+  "Update with Rebase…": [
+    "通过变基更新…",
+    "Update with Rebase…"
+  ],
+  "Use existing branch": [
+    "使用已有分支",
+    "Use existing branch"
+  ],
+  "User": [
+    "作者",
+    "User"
+  ],
+  "Verify and Save": [
+    "验证并保存",
+    "Verify and Save"
+  ],
+  "View Changes": [
+    "查看改动",
+    "View Changes"
+  ],
+  "Working tree": [
+    "工作区",
+    "Working tree"
+  ],
+  "Worktrees": [
+    "工作树",
+    "Worktrees"
+  ],
+  "Yours": [
+    "本地版本",
+    "Yours"
+  ],
+  "← Back · Esc": [
+    "← 返回 · Esc",
+    "← Back · Esc"
+  ],
+  "↑ Previous": [
+    "↑ 上一处",
+    "↑ Previous"
+  ],
+  "↑ Push": [
+    "↑ 推送",
+    "↑ Push"
+  ],
+  "↓ Next": [
+    "↓ 下一处",
+    "↓ Next"
+  ],
+  "↓ Pull": [
+    "↓ 拉取",
+    "↓ Pull"
+  ],
+  "↻ Fetch": [
+    "↻ 获取",
+    "↻ Fetch"
+  ],
+  "{label}: {branch}？": [
+    "{label}：{branch}？",
+    "{label}: {branch}?"
+  ],
+  "{label}: {commit}？": [
+    "{label}：{commit}？",
+    "{label}: {commit}?"
+  ],
+  "Language": [
+    "语言",
+    "Language"
+  ],
+  "Follow System": [
+    "跟随系统",
+    "Follow System"
+  ],
+  "open": [
+    "进行中",
+    "open"
+  ],
+  "closed": [
+    "已关闭",
+    "closed"
+  ],
+  "all": [
+    "全部",
+    "all"
+  ],
+  "merge": [
+    "合并",
+    "merge"
+  ],
+  "squash": [
+    "压缩合并",
+    "squash"
+  ],
+  "rebase": [
+    "变基合并",
+    "rebase"
+  ],
+  "pick": [
+    "保留",
+    "pick"
+  ],
+  "reword": [
+    "修改说明",
+    "reword"
+  ],
+  "fixup": [
+    "合并并丢弃说明",
+    "fixup"
+  ],
+  "drop": [
+    "丢弃",
+    "drop"
+  ],
+  "Shelf 已保存，但工作文件恢复未完成：{0}": [
+    "Shelf 已保存，但工作文件恢复未完成：{0}",
+    "The Shelf was saved, but restoring the working files failed: {0}"
+  ],
+  "Expected remote: {0}": [
+    "预期远端提交：{0}",
+    "Expected remote: {0}"
+  ],
+  "改写 {0}/{1} 至 {2}？": [
+    "改写 {0}/{1} 至 {2}？",
+    "Rewrite {0}/{1} to {2}?"
+  ],
+  "Base: {0} · HEAD: {1}": [
+    "基准：{0} · HEAD：{1}",
+    "Base: {0} · HEAD: {1}"
+  ],
+  "确认重放并改写 {0} 个提交？": [
+    "确认重放并改写 {0} 个提交？",
+    "Replay and rewrite {0} commits?"
+  ],
+  "已验证账号：{0}": [
+    "已验证账号：{0}",
+    "Account verified: {0}"
+  ],
+  "移除工作目录 {0}？仅允许干净工作树，保留分支。": [
+    "移除工作目录 {0}？仅允许干净工作树，保留分支。",
+    "Remove worktree directory {0}? Only clean worktrees can be removed; the branch is kept."
+  ],
+  "{0} 个改动 · {1}": [
+    "{0} 个改动 · {1}",
+    "Changes: {0} · {1}"
+  ],
+  "冲突 {0} / {1} · 已选择 {2}": [
+    "冲突 {0} / {1} · 已选择 {2}",
+    "Conflict {0} / {1} · Resolved: {2}"
+  ],
+  "将预览的合并结果写入 {0} 并暂存为已解决？": [
+    "将预览的合并结果写入 {0} 并暂存为已解决？",
+    "Write the previewed merge result to {0} and stage it as resolved?"
+  ],
+  "用 {side} 的整个版本解决 {0}？该版本不存在文件时，将接受删除。": [
+    "用 {side} 的整个版本解决 {0}？该版本不存在文件时，将接受删除。",
+    "Replace {0} with the complete {side} version? If the file does not exist in that version, accept its deletion."
+  ],
+  "Windows 凭据保存失败：{0}": [
+    "Windows 凭据保存失败：{0}",
+    "Could not save the Windows credential: {0}"
+  ],
+  "服务返回 HTTP {status}：{0}": [
+    "服务返回 HTTP {status}：{0}",
+    "The service returned HTTP {status}: {0}"
+  ],
+  "评审接口错误：{0}": [
+    "评审接口错误：{0}",
+    "Review API error: {0}"
+  ],
+  "{0} 的一条讨论仅加载前 100 条回复。": [
+    "{0} 的一条讨论仅加载前 100 条回复。",
+    "{0} · Showing only the first 100 replies in a discussion."
+  ],
+  "GitLab 未确认请求修改：{0}": [
+    "GitLab 未确认请求修改：{0}",
+    "GitLab did not confirm the request for changes: {0}"
+  ],
+  "创建评审草稿未完成，已确认的草稿 ID：{ids}。请先检查服务端草稿；未自动重试。{error}": [
+    "创建评审草稿未完成，已确认的草稿 ID：{ids}。请先检查服务端草稿；未自动重试。{error}",
+    "Could not finish creating review drafts. Confirmed draft IDs: {ids}. Check server-side drafts before retrying. {error}"
+  ],
+  "代码已变化，尚未发布草稿 {ids}；请重新审阅并处理服务端草稿。": [
+    "代码已变化，尚未发布草稿 {ids}；请重新审阅并处理服务端草稿。",
+    "The review changed. Drafts {ids} have not been published. Review again and handle the server-side drafts."
+  ],
+  "未完成合并：{0}": [
+    "未完成合并：{0}",
+    "Merge did not complete: {0}"
+  ],
+  "创建请求：{0}\n{1} → {2}": [
+    "创建请求：{0}\n{1} → {2}",
+    "Create request: {0}\n{1} → {2}"
+  ],
+  "回复 {0} 的讨论": [
+    "回复 {0} 的讨论",
+    "Reply to the discussion in {0}"
+  ],
+  "{0}讨论：{1}": [
+    "{0}讨论：{1}",
+    "{0} discussion: {1}"
+  ],
+  "提交评审：{0}": [
+    "提交评审：{0}",
+    "Submit review: {0}"
+  ],
+  "评论 {0}:{1}": [
+    "评论 {0}:{1}",
+    "Comment on {0}:{1}"
+  ],
+  "Pending Review · {0} 条本地草稿，绑定当前提交": [
+    "Pending Review · {0} 条本地草稿，绑定当前提交",
+    "Pending Review · {0} local drafts tied to the current commit"
+  ],
+  "从 {0} 拉取 #{1}, 新建 review/{2}？": [
+    "从 {0} 拉取 #{1}, 新建 review/{2}？",
+    "Fetch from {0} for #{1} and create review/{2}?"
+  ],
+  "合并 #{0} 至 {1}（{2}）": [
+    "合并 #{0} 至 {1}（{2}）",
+    "Merge #{0} into {1} ({2})"
+  ],
+  "Checks: {0}": [
+    "检查：{0}",
+    "Checks: {0}"
+  ],
+  "Page {0}": [
+    "第 {0} 页",
+    "Page {0}"
+  ],
+  "{0} differences": [
+    "差异：{0} 处",
+    "Differences: {0}"
+  ],
+  "HEAD / Previous revision": [
+    "HEAD / 上一版本",
+    "HEAD / Previous revision"
+  ],
+  "ours": [
+    "本地",
+    "ours"
+  ],
+  "theirs": [
+    "对方",
+    "theirs"
+  ],
+  "Select changed lines in a regular text file.": [
+    "请选择普通文本文件中的改动行。",
+    "Select changed lines in a regular text file."
+  ],
+  "The selected lines no longer match the diff. Reload the file.": [
+    "所选行已与当前差异不符，请重新加载文件。",
+    "The selected lines no longer match the diff. Reload the file."
+  ],
+  "Stage Selected Lines": [
+    "暂存所选行",
+    "Stage Selected Lines"
+  ],
+  "Unstage Selected Lines": [
+    "取消所选行暂存",
+    "Unstage Selected Lines"
+  ],
+  "Selected lines: {0}": [
+    "已选 {0} 行",
+    "Selected lines: {0}"
+  ],
+  "Clear Selection": [
+    "清除选择",
+    "Clear Selection"
+  ],
+  "Include or exclude this changed line": [
+    "勾选或取消此改动行",
+    "Include or exclude this changed line"
+  ],
+  "Include Selected Line": [
+    "包含所选行",
+    "Include Selected Line"
+  ],
+  "Exclude Selected Line": [
+    "排除所选行",
+    "Exclude Selected Line"
+  ],
+  "Hide Tool Window": [
+    "隐藏工具窗口",
+    "Hide Tool Window"
+  ]
+}

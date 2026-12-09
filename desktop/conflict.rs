@@ -53,7 +53,7 @@ pub fn parse(text: &str) -> Result<Vec<Part>> {
                 || marker == separator
                 || marker.starts_with(&ending)
             {
-                return Err("冲突标记嵌套或不完整，请在外部处理此文件。".into());
+                return Err(tr("冲突标记嵌套或不完整，请在外部处理此文件。").into());
             } else if stage == 0 {
                 ours.push_str(line);
             } else if stage == 1 {
@@ -63,7 +63,7 @@ pub fn parse(text: &str) -> Result<Vec<Part>> {
             }
         }
         if !closed {
-            return Err("冲突标记不完整，请在外部处理此文件。".into());
+            return Err(tr("冲突标记不完整，请在外部处理此文件。").into());
         }
         parts.push(Part::Conflict {
             yours: ours,
@@ -83,7 +83,7 @@ pub fn render(parts: &[Part], choices: &[Choice]) -> Result<String> {
         .filter(|part| matches!(part, Part::Conflict { .. }))
         .count();
     if count == 0 || choices.len() != count {
-        return Err("请为每个冲突块选择处理方式。".into());
+        return Err(tr("请为每个冲突块选择处理方式。").into());
     }
     let mut result = String::new();
     let mut decisions = choices.iter();
@@ -108,7 +108,7 @@ pub fn working_text(root: &Path, file: &str) -> Result<String> {
     let path = root.join(file);
     let metadata = fs::symlink_metadata(&path).map_err(|error| error.to_string())?;
     if !metadata.is_file() || metadata.file_type().is_symlink() {
-        return Err("按块解决冲突只支持普通文本文件。".into());
+        return Err(tr("按块解决冲突只支持普通文本文件。").into());
     }
     let mut bytes = Vec::new();
     fs::File::open(path)
@@ -117,9 +117,9 @@ pub fn working_text(root: &Path, file: &str) -> Result<String> {
         .read_to_end(&mut bytes)
         .map_err(|error| error.to_string())?;
     if bytes.len() > 2 * 1024 * 1024 || bytes.contains(&0) {
-        return Err("文件不是可预览的小型文本，请按整个版本处理。".into());
+        return Err(tr("文件不是可预览的小型文本，请按整个版本处理。").into());
     }
-    String::from_utf8(bytes).map_err(|_| "冲突文件不是 UTF-8 文本。".into())
+    String::from_utf8(bytes).map_err(|_| tr("冲突文件不是 UTF-8 文本。").into())
 }
 
 pub(super) fn resolve(root: &Path, state: &Snapshot, file: &str, choices: &[Choice]) -> Result<()> {
@@ -128,7 +128,7 @@ pub(super) fn resolve(root: &Path, state: &Snapshot, file: &str, choices: &[Choi
         .iter()
         .any(|change| change.path == file && change.conflict())
     {
-        return Err("该文件没有未解决冲突。".into());
+        return Err(tr("该文件没有未解决冲突。").into());
     }
     let source = working_text(root, file)?;
     let content = render(&parse(&source)?, choices)?;
@@ -137,9 +137,9 @@ pub(super) fn resolve(root: &Path, state: &Snapshot, file: &str, choices: &[Choi
         .map_err(|error| error.to_string())?
         .permissions();
     if permissions.readonly() {
-        return Err("冲突文件为只读，尚未修改。".into());
+        return Err(tr("冲突文件为只读，尚未修改。").into());
     }
-    let mut temporary = tempfile::NamedTempFile::new_in(path.parent().ok_or("文件路径无效。")?)
+    let mut temporary = tempfile::NamedTempFile::new_in(path.parent().ok_or(tr("文件路径无效。"))?)
         .map_err(|error| error.to_string())?;
     temporary
         .write_all(content.as_bytes())
@@ -153,13 +153,17 @@ pub(super) fn resolve(root: &Path, state: &Snapshot, file: &str, choices: &[Choi
         .sync_all()
         .map_err(|error| error.to_string())?;
     if working_text(root, file)? != source {
-        return Err("文件已被外部修改，请重新查看冲突。".into());
+        return Err(tr("文件已被外部修改，请重新查看冲突。").into());
     }
     temporary
         .persist(&path)
         .map_err(|error| error.to_string())?;
-    run(root, &["add", "--", file])
-        .map_err(|error| format!("已保存合并结果，但暂存未完成；文件保留在工作区。{error}"))?;
+    run(root, &["add", "--", file]).map_err(|error| {
+        tf(
+            "已保存合并结果，但暂存未完成；文件保留在工作区。{error}",
+            &[("error", format!("{}", error))],
+        )
+    })?;
     Ok(())
 }
 

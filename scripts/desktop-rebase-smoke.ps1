@@ -27,7 +27,7 @@ $entries = @(
 $plan = Join-Path $fixture '.git/git-workbench-rebase.json'
 [IO.File]::WriteAllText($plan, (@{base=$commits[0];head=$commits[4];entries=$entries} | ConvertTo-Json -Depth 4))
 function Quote-GitShell([string]$Value) { return "'" + $Value.Replace('\','/').Replace("'", "'\''") + "'" }
-$executable = Quote-GitShell (Join-Path $projectRoot 'target/release/git-workbench.exe')
+$executable = Quote-GitShell (Join-Path $projectRoot 'target/release/gitfromidea.exe')
 $quotedPlan = Quote-GitShell $plan
 $sequence = "sequence.editor=$executable --rebase-sequence $quotedPlan"
 $editor = "core.editor=$executable --rebase-message $quotedPlan"

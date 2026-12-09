@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Published version tag, for example v0.8.1
+        description: Published version tag, for example v0.9.0
         required: true
         type: string
 permissions:
@@ -26,7 +26,10 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read published release.' }
           $release = $releaseText | ConvertFrom-Json
           if ($release.draft -or $release.tag_name -ne $env:RELEASE_TAG) { throw 'Unexpected release metadata.' }
-          $archives = @("git-workbench-windows-x64-$version.zip", "GitWorkbench.Desktop.$version.nupkg")
+          $legacy = [version]($version.Split('-')[0]) -lt [version]'0.9.0'
+          $prefix = if ($legacy) { 'git-workbench' } else { 'gitfromidea' }
+          $packageName = if ($legacy) { 'GitWorkbench.Desktop' } else { 'GITFROMIDEA.Desktop' }
+          $archives = @("$prefix-windows-x64-$version.zip", "$packageName.$version.nupkg")
           $expectedNames = @($archives) + @($archives | ForEach-Object { $_ + '.sha256' })
           if ($release.assets.Count -ne $expectedNames.Count) { throw 'Unexpected release asset count.' }
           foreach ($asset in $release.assets) {
@@ -42,11 +45,11 @@ jobs:
             if ((Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant() -ne $expected) { throw "SHA-256 mismatch: $name" }
             Write-Output "Verified download and SHA-256: $name"
           }
-          $packageText = gh api users/roolefight/packages/nuget/GitWorkbench.Desktop
+          $packageText = gh api "users/roolefight/packages/nuget/$packageName"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read GitHub Package.' }
           $package = $packageText | ConvertFrom-Json
           if ($package.repository.full_name -ne $env:GITHUB_REPOSITORY) { throw 'Package is not linked to this repository.' }
-          $versionsText = gh api 'users/roolefight/packages/nuget/GitWorkbench.Desktop/versions?per_page=100'
+          $versionsText = gh api "users/roolefight/packages/nuget/$packageName/versions?per_page=100"
           if ($LASTEXITCODE -ne 0) { throw 'Cannot read GitHub Package versions.' }
           $versions = $versionsText | ConvertFrom-Json
           if (-not ($versions | Where-Object { $_.name -eq $version })) { throw 'The published package version is missing.' }

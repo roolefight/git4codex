@@ -1,12 +1,12 @@
 [package]
-name = "git-workbench"
-version = "0.8.1"
+name = "gitfromidea"
+version = "0.9.0"
 edition = "2024"
 license = "MIT"
 description = "A native Git desktop workbench with IDEA-style tools"
 
 [[bin]]
-name = "git-workbench"
+name = "gitfromidea"
 path = "desktop/main.rs"
 
 [dependencies]
@@ -23,7 +23,7 @@ url = "2"
 tempfile = "3"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Networking_WinHttp"] }
+windows-sys = { version = "0.61", features = ["Win32_Security_Credentials", "Win32_Foundation", "Win32_Networking_WinHttp", "Win32_Globalization"] }
 
 [build-dependencies]
 syntect = { version = "5", default-features = false, features = ["default-syntaxes", "yaml-load", "dump-create", "regex-onig"] }

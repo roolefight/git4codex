@@ -1,4 +1,4 @@
-param([ValidateSet('Commit','Push','Conflict')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0)
+param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
@@ -30,10 +30,14 @@ export function selectProject(project: Project) {
 }
 '@
 [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source)
-[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# Git Workbench`nNative desktop client.`n")
+[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# GITFROMIDEA`nNative desktop client.`n")
 [IO.File]::WriteAllText((Join-Path $fixture 'config/settings.json'),"{`"theme`":`"dark`"}`n")
 Git-Fixture @('add','.')
 Git-Fixture @('commit','-m','Initialize project management')
+if ($View -eq 'Narrow') {
+    Git-Fixture @('branch','backup/project-with-a-long-name-before-rebase-20261209')
+    Git-Fixture @('branch','feature/review-individual-lines-without-changing-other-files')
+}
 if ($View -eq 'Push') {
     $remote = Join-Path $projectRoot ('.test-repos/remote-' + [guid]::NewGuid().ToString('N') + '.git')
     & git init --bare $remote | Out-Null
@@ -55,7 +59,7 @@ if ($View -eq 'Conflict') {
     & git -C $fixture merge feature | Out-Null
     if ($LASTEXITCODE -ne 1) { throw 'Expected a text conflict in the test fixture.' }
 }
-[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# Git Workbench`nNative desktop client with project switching.`n")
+[IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# GITFROMIDEA`nNative desktop client with project switching.`n")
 Git-Fixture @('add','README.md')
 $modified = $source.Replace('return projects;',"return projects.filter(project => project.directory.length > 0);").Replace('return project.directory;',"// Keep the selected worktree separate from the main checkout.`n  return { path: project.directory, id: project.id };")
 if ($View -ne 'Conflict') { [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$modified) }
@@ -66,10 +70,14 @@ if ($ExtraFiles -gt 0) {
     for ($index=0; $index -lt $ExtraFiles; $index++) { [IO.File]::WriteAllText((Join-Path $extraDirectory "file-$index.rs"),"pub const VALUE: usize = $index;`n") }
 }
 $capture = Join-Path $runtime ('desktop-' + [guid]::NewGuid().ToString('N') + '.png')
+if ($View -eq 'RestoreSmall') {
+    @{ window = '(inner_position_pixels:None,outer_position_pixels:None,fullscreen:false,maximized:false,inner_size_points:Some((x:64.0,y:64.0)))' } | ConvertTo-Json | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'state.ron')) -Encoding utf8
+}
 $env:GIT_WORKBENCH_CAPTURE = $capture
 $env:GIT_WORKBENCH_SMOKE_VIEW = $View
-$executable = Join-Path $projectRoot 'target/release/git-workbench.exe'
-$process = Start-Process -FilePath $executable -ArgumentList @('--smoke',('"' + $fixture + '"')) -WindowStyle Hidden -PassThru -RedirectStandardError (Join-Path $runtime 'desktop-smoke.stderr')
+$env:GITFROMIDEA_SMOKE_LANGUAGE = $Language
+$executable = Join-Path $projectRoot 'target/release/gitfromidea.exe'
+$process = Start-Process -FilePath $executable -ArgumentList @('--smoke',('"' + $fixture + '"')) -WindowStyle Hidden -PassThru -RedirectStandardError ([IO.Path]::ChangeExtension($capture,'stderr'))
 $samples = @()
 $started = Get-Date
 while (-not $process.HasExited -and ((Get-Date)-$started).TotalSeconds -lt 60) {
@@ -79,12 +87,12 @@ while (-not $process.HasExited -and ((Get-Date)-$started).TotalSeconds -lt 60) {
 }
 if (-not $process.HasExited) { Stop-Process -Id $process.Id; throw 'Application did not exit after smoke test.' }
 $process.WaitForExit()
-$report = [pscustomobject]@{ ExitCode=$process.ExitCode; Capture=$capture; Fixture=$fixture; View=$View; ExtraFiles=$ExtraFiles; Samples=$samples }
+$report = [pscustomobject]@{ ExitCode=$process.ExitCode; Capture=$capture; Fixture=$fixture; View=$View; Language=$Language; ExtraFiles=$ExtraFiles; Samples=$samples }
 $report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $runtime 'desktop-memory.json')
-$report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $runtime "desktop-memory-$View-$ExtraFiles.json")
+$report | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $runtime "desktop-memory-$View-$Language-$ExtraFiles.json")
 $report | Select-Object ExitCode,Capture,Fixture | ConvertTo-Json
 $samples | Select-Object -Last 5 | ConvertTo-Json
-if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $capture)) { Get-Content (Join-Path $runtime 'desktop-smoke.stderr'); throw 'Native rendering smoke test failed.' }
+if ($process.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $capture)) { Get-Content ([IO.Path]::ChangeExtension($capture,'stderr')); throw 'Native rendering smoke test failed.' }
 Add-Type -AssemblyName System.Drawing
 $captureImage = [Drawing.Image]::FromFile($capture)
 try { if ($captureImage.Width -lt 900 -or $captureImage.Height -lt 600) { throw 'The framebuffer is too small to verify the desktop layout.' } } finally { $captureImage.Dispose() }

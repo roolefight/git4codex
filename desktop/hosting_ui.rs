@@ -7,8 +7,8 @@ pub(super) struct HostingUi {
     pub pulls: Vec<Pull>,
     pub detail: Option<PullDetail>,
     pub comment: String,
-    accounts_open: bool,
-    create_open: bool,
+    pub accounts_open: bool,
+    pub create_open: bool,
     page: usize,
     filter: String,
     pub file: Option<usize>,
@@ -19,7 +19,7 @@ pub(super) struct HostingUi {
     verdict: String,
     merge_method: String,
     checkout_remote: String,
-    confirmation: Option<(String, HostingAction)>,
+    pub confirmation: Option<(String, HostingAction)>,
 }
 impl Default for HostingUi {
     fn default() -> Self {
@@ -54,21 +54,21 @@ impl Workbench {
                 self.hosting.page,
                 self.hosting.filter.clone(),
             ),
-            "正在加载 Pull Requests…",
+            tr("正在加载 Pull Requests…"),
         );
     }
     pub(super) fn pulls_panel(&mut self, ui: &mut egui::Ui) {
         ui.horizontal(|ui| {
-            if ui.button("Accounts…").clicked() {
+            if ui.button(tr("Accounts…")).clicked() {
                 self.hosting.accounts_open = true;
             }
             ui.label(&self.hosting.account.project);
             egui::ComboBox::from_id_salt("pull-state")
-                .selected_text(&self.hosting.filter)
+                .selected_text(tr(&self.hosting.filter))
                 .show_ui(ui, |ui| {
                     for state in ["open", "closed", "all"] {
                         if ui
-                            .selectable_value(&mut self.hosting.filter, state.into(), state)
+                            .selectable_value(&mut self.hosting.filter, state.into(), tr(state))
                             .changed()
                         {
                             self.hosting.page = 1;
@@ -76,10 +76,10 @@ impl Workbench {
                         }
                     }
                 });
-            if ui.button("Refresh").clicked() {
+            if ui.button(tr("Refresh")).clicked() {
                 self.load_pulls();
             }
-            if ui.button("New Pull Request…").clicked() {
+            if ui.button(tr("New Pull Request…")).clicked() {
                 self.hosting.head = self
                     .state
                     .as_ref()
@@ -90,15 +90,18 @@ impl Workbench {
                 self.hosting.create_open = true;
             }
             if ui
-                .add_enabled(self.hosting.page > 1, egui::Button::new("Previous"))
+                .add_enabled(self.hosting.page > 1, egui::Button::new(tr("Previous")))
                 .clicked()
             {
                 self.hosting.page -= 1;
                 self.load_pulls();
             }
-            ui.label(format!("Page {}", self.hosting.page));
+            ui.label(tf("Page {0}", &[("0", format!("{}", self.hosting.page))]));
             if ui
-                .add_enabled(self.hosting.pulls.len() == 50, egui::Button::new("Next"))
+                .add_enabled(
+                    self.hosting.pulls.len() == 50,
+                    egui::Button::new(tr("Next")),
+                )
                 .clicked()
             {
                 self.hosting.page += 1;
@@ -130,13 +133,13 @@ impl Workbench {
                         }
                     }
                     if self.hosting.pulls.is_empty() {
-                        ui.label("配置账号及仓库后，点击 Refresh。");
+                        ui.label(tr("配置账号及仓库后，点击 Refresh。"));
                     }
                 });
                 if let Some(number) = selected {
                     self.submit(
                         Job::Pull(self.hosting.account.clone(), number),
-                        "正在读取评审详情…",
+                        tr("正在读取评审详情…"),
                     );
                 }
             });
@@ -154,12 +157,12 @@ impl Workbench {
                         detail.pull.head, detail.pull.base, detail.pull.state
                     ));
                     if !detail.checks.is_empty() {
-                        ui.label(format!("Checks: {}", detail.checks));
+                        ui.label(tf("Checks: {0}", &[("0", format!("{}", detail.checks))]));
                     }
                     if !detail.review_status.is_empty() {
                         ui.label(&detail.review_status);
                     }
-                    if ui.button("Review…").clicked() {
+                    if ui.button(tr("Review…")).clicked() {
                         self.dialog = Some("Review Pull Request".into());
                     }
                 });
@@ -193,11 +196,18 @@ impl Workbench {
     pub(super) fn hosting_dialogs(&mut self, ctx: &egui::Context) {
         if self.hosting.accounts_open {
             let mut open = true;
-            egui::Window::new("Accounts — GitHub / GitLab")
+            let mut close = false;
+            egui::Window::new(tr("Accounts — GitHub / GitLab"))
+                .id(egui::Id::new("accounts-dialog"))
                 .open(&mut open)
                 .collapsible(false)
-                .default_width(500.0)
+                .default_width(580.0)
+                .min_width(520.0)
+                .default_pos(ctx.content_rect().center() - egui::vec2(290.0, 240.0))
                 .show(ctx, |ui| {
+                    if self.busy || self.hosting.confirmation.is_some() {
+                        ui.disable();
+                    }
                     ui.horizontal(|ui| {
                         for provider in [Provider::GitHub, Provider::GitLab] {
                             if ui
@@ -219,77 +229,139 @@ impl Workbench {
                             }
                         }
                     });
-                    ui.label("Account username（同一服务可按账号分别保存令牌）");
-                    ui.text_edit_singleline(&mut self.hosting.account.username);
-                    ui.label("API URL（支持自建服务）");
-                    ui.text_edit_singleline(&mut self.hosting.account.api_url);
-                    ui.label("Repository · owner/repo 或 group/project");
-                    ui.text_edit_singleline(&mut self.hosting.account.project);
-                    ui.label("Access token");
-                    ui.add(
-                        egui::TextEdit::singleline(&mut self.hosting.token)
-                            .password(true)
-                            .desired_width(f32::INFINITY),
+                    ui.add_space(12.0);
+                    form_ui::field(
+                        ui,
+                        "Account username",
+                        "",
+                        &mut self.hosting.account.username,
                     );
-                    ui.label("令牌保存在 Windows 凭据管理器，项目配置仅保存服务地址与仓库。");
-                    ui.label(&self.hosting.account_message);
+                    form_ui::field(
+                        ui,
+                        "API URL",
+                        "https://api.github.com",
+                        &mut self.hosting.account.api_url,
+                    );
+                    form_ui::field(
+                        ui,
+                        "Repository",
+                        "owner/repository",
+                        &mut self.hosting.account.project,
+                    );
+                    form_ui::field_with_password(
+                        ui,
+                        "Access token",
+                        tr("使用已保存的令牌，或输入新令牌"),
+                        &mut self.hosting.token,
+                        true,
+                    );
+                    ui.label(
+                        RichText::new(tr(
+                            "令牌保存在 Windows 凭据管理器，项目配置仅保存服务地址与仓库。",
+                        ))
+                        .small()
+                        .color(MUTED),
+                    );
+                    if !self.hosting.account_message.is_empty() {
+                        ui.label(&self.hosting.account_message);
+                    }
+                    let valid = !self.hosting.account.username.trim().is_empty()
+                        && !self.hosting.account.project.trim().is_empty()
+                        && url::Url::parse(&self.hosting.account.api_url)
+                            .is_ok_and(|url| url.scheme() == "https" && url.host_str().is_some());
+                    if !valid {
+                        ui.label(
+                            RichText::new(tr("请填写账号、有效的 HTTPS 服务地址和仓库路径。"))
+                                .small()
+                                .color(MUTED),
+                        );
+                    }
                     ui.add_enabled_ui(!self.busy, |ui| {
-                        ui.horizontal(|ui| {
-                            if ui.button("Verify and Save").clicked() {
-                                let token = std::mem::take(&mut self.hosting.token);
-                                self.submit(
-                                    Job::Account(self.hosting.account.clone(), token),
-                                    "正在验证账号…",
-                                );
-                            }
-                            if ui.button("Save Repository").clicked() {
+                        ui.horizontal_wrapped(|ui| {
+                            if ui
+                                .add_enabled(valid, egui::Button::new(tr("Save Repository")))
+                                .clicked()
+                            {
                                 if let Some(root) = self.root() {
                                     self.preferences
                                         .accounts
                                         .insert(root, self.hosting.account.clone());
                                 }
-                                self.hosting.account_message = "仓库设置已保存。".into();
+                                self.hosting.account_message = tr("仓库设置已保存。").into();
+                                self.save_preferences = true;
                             }
-                            if ui.button("Remove Saved Token").clicked() {
+                            if ui.button(tr("Remove Saved Token")).clicked() {
                                 self.hosting.account_message =
                                     crate::hosting::forget_token(&self.hosting.account)
-                                        .map(|_| "已移除该服务的应用凭据。".into())
+                                        .map(|_| tr("已移除该服务的应用凭据。").into())
                                         .unwrap_or_else(|e| e);
                             }
                         });
                     });
+                    match form_ui::footer(ui, "Verify and Save", valid && !self.busy) {
+                        form_ui::FormAction::Submit => {
+                            let token = std::mem::take(&mut self.hosting.token);
+                            self.submit(
+                                Job::Account(self.hosting.account.clone(), token),
+                                tr("正在验证账号…"),
+                            );
+                        }
+                        form_ui::FormAction::Cancel => close = true,
+                        form_ui::FormAction::None => {}
+                    }
                 });
-            self.hosting.accounts_open = open;
+            self.hosting.accounts_open = open && !close;
         }
         if self.hosting.create_open {
             let mut open = true;
-            egui::Window::new("Create Pull / Merge Request")
+            let mut close = false;
+            egui::Window::new(tr("Create Pull / Merge Request"))
+                .id(egui::Id::new("create-pull-dialog"))
                 .open(&mut open)
                 .collapsible(false)
                 .default_width(560.0)
+                .min_width(520.0)
+                .default_pos(ctx.content_rect().center() - egui::vec2(280.0, 270.0))
                 .show(ctx, |ui| {
+                    if self.busy || self.hosting.confirmation.is_some() {
+                        ui.disable();
+                    }
                     for (label, value) in [
                         ("Title", &mut self.hosting.title),
                         ("Source branch", &mut self.hosting.head),
                         ("Target branch", &mut self.hosting.base),
                     ] {
-                        ui.label(label);
-                        ui.text_edit_singleline(value);
+                        form_ui::field(ui, label, "", value);
                     }
-                    ui.label("Description");
+                    ui.label(tr("Description"));
                     ui.add(
                         egui::TextEdit::multiline(&mut self.hosting.comment)
                             .desired_width(f32::INFINITY)
-                            .desired_rows(8),
+                            .margin(egui::vec2(9.0, 8.0))
+                            .desired_rows(5),
                     );
-                    if ui
-                        .add_enabled(!self.busy, egui::Button::new("Create…"))
-                        .clicked()
-                    {
+                    let valid = !self.hosting.title.trim().is_empty()
+                        && !self.hosting.head.trim().is_empty()
+                        && !self.hosting.base.trim().is_empty()
+                        && self.hosting.head.trim() != self.hosting.base.trim();
+                    if !valid {
+                        ui.label(
+                            RichText::new(tr("请输入标题，并选择不同的源分支和目标分支。"))
+                                .small()
+                                .color(MUTED),
+                        );
+                    }
+                    let action = form_ui::footer(ui, "Create…", valid && !self.busy);
+                    close = action == form_ui::FormAction::Cancel;
+                    if action == form_ui::FormAction::Submit {
                         self.hosting.confirmation = Some((
-                            format!(
-                                "创建请求：{}\n{} → {}",
-                                self.hosting.title, self.hosting.head, self.hosting.base
+                            tf(
+                                "创建请求：{0}\n{1} → {2}",
+                                &[
+                                    ("0", format!("{}", self.hosting.title)),
+                                    ("1", format!("{}", self.hosting.head)),
+                                    ("2", format!("{}", self.hosting.base)),
+                                ],
                             ),
                             HostingAction::Create {
                                 title: self.hosting.title.clone(),
@@ -300,14 +372,18 @@ impl Workbench {
                         ));
                     }
                 });
-            self.hosting.create_open = open;
+            self.hosting.create_open = open && !close;
         }
         if self.dialog.as_deref() == Some("Review Pull Request") {
             let mut open = true;
-            egui::Window::new("Review Pull Request")
+            egui::Window::new(tr("Review Pull Request"))
+                .id(egui::Id::new("review-dialog"))
                 .open(&mut open)
                 .collapsible(false)
-                .default_width(650.0)
+                .default_width(820.0)
+                .min_width(650.0)
+                .max_height((ctx.content_rect().height() - 100.0).max(400.0))
+                .vscroll(true)
                 .show(ctx, |ui| {
                     let Some(detail) = &self.hosting.detail else {
                         return;
@@ -350,9 +426,12 @@ impl Workbench {
                                 ui.label(&discussion.body);
                                 ui.add_enabled_ui(!self.busy, |ui| {
                                     ui.horizontal(|ui| {
-                                        if ui.button("Reply using message below…").clicked() {
+                                        if ui.button(tr("Reply using message below…")).clicked() {
                                             self.hosting.confirmation = Some((
-                                                format!("回复 {} 的讨论", discussion.path),
+                                                tf(
+                                                    "回复 {0} 的讨论",
+                                                    &[("0", format!("{}", discussion.path))],
+                                                ),
                                                 HostingAction::ThreadReply {
                                                     pull: detail.pull.clone(),
                                                     id: discussion.id.clone(),
@@ -363,21 +442,29 @@ impl Workbench {
                                         }
                                         if ui
                                             .button(if discussion.resolved {
-                                                "Unresolve…"
+                                                tr("Unresolve…")
                                             } else {
-                                                "Resolve…"
+                                                tr("Resolve…")
                                             })
                                             .clicked()
                                         {
                                             self.hosting.confirmation = Some((
-                                                format!(
-                                                    "{}讨论：{}",
-                                                    if discussion.resolved {
-                                                        "重新打开"
-                                                    } else {
-                                                        "解决"
-                                                    },
-                                                    discussion.path
+                                                tf(
+                                                    "{0}讨论：{1}",
+                                                    &[
+                                                        (
+                                                            "0",
+                                                            format!(
+                                                                "{}",
+                                                                if discussion.resolved {
+                                                                    tr("重新打开")
+                                                                } else {
+                                                                    tr("解决")
+                                                                }
+                                                            ),
+                                                        ),
+                                                        ("1", format!("{}", discussion.path)),
+                                                    ],
                                                 ),
                                                 HostingAction::ResolveThread {
                                                     pull: detail.pull.clone(),
@@ -398,9 +485,9 @@ impl Workbench {
                     );
                     ui.add_enabled_ui(!self.busy, |ui| {
                         ui.horizontal(|ui| {
-                            if ui.button("Comment…").clicked() {
+                            if ui.button(tr("Comment…")).clicked() {
                                 self.hosting.confirmation = Some((
-                                    "发布评论".into(),
+                                    tr("发布评论").into(),
                                     HostingAction::Comment {
                                         pull: detail.pull.clone(),
                                         body: self.hosting.comment.clone(),
@@ -408,25 +495,28 @@ impl Workbench {
                                 ));
                             }
                             egui::ComboBox::from_id_salt("verdict")
-                                .selected_text(&self.hosting.verdict)
+                                .selected_text(tr(&self.hosting.verdict))
                                 .show_ui(ui, |ui| {
                                     for value in ["COMMENT", "APPROVE", "REQUEST_CHANGES"] {
                                         ui.selectable_value(
                                             &mut self.hosting.verdict,
                                             value.into(),
-                                            value,
+                                            tr(value),
                                         );
                                     }
                                 });
                             if ui
                                 .add_enabled(
                                     !self.preferences.review_submissions.contains(&draft_key),
-                                    egui::Button::new("Submit Review…"),
+                                    egui::Button::new(tr("Submit Review…")),
                                 )
                                 .clicked()
                             {
                                 self.hosting.confirmation = Some((
-                                    format!("提交评审：{}", self.hosting.verdict),
+                                    tf(
+                                        "提交评审：{0}",
+                                        &[("0", format!("{}", tr(&self.hosting.verdict)))],
+                                    ),
                                     if drafts.is_empty() {
                                         HostingAction::Review {
                                             pull: detail.pull.clone(),
@@ -447,7 +537,7 @@ impl Workbench {
                         if let Some(file) = self.hosting.file.and_then(|i| detail.files.get(i)) {
                             ui.horizontal(|ui| {
                                 ui.label(&file.path);
-                                ui.label("New line");
+                                ui.label(tr("New line"));
                                 ui.add(
                                     egui::DragValue::new(&mut self.hosting.line)
                                         .range(1..=u32::MAX),
@@ -463,7 +553,7 @@ impl Workbench {
                                                 .preferences
                                                 .review_submissions
                                                 .contains(&draft_key),
-                                        egui::Button::new("Add to Review"),
+                                        egui::Button::new(tr("Add to Review")),
                                     )
                                     .clicked()
                                 {
@@ -489,19 +579,25 @@ impl Workbench {
                                 if ui
                                     .add_enabled(
                                         position.is_ok() && !self.hosting.comment.trim().is_empty(),
-                                        egui::Button::new("Line Comment…"),
+                                        egui::Button::new(tr("Line Comment…")),
                                     )
                                     .on_hover_text(
                                         position
                                             .as_ref()
                                             .err()
                                             .map(String::as_str)
-                                            .unwrap_or("发布这条代码评论"),
+                                            .unwrap_or(tr("发布这条代码评论")),
                                     )
                                     .clicked()
                                 {
                                     self.hosting.confirmation = Some((
-                                        format!("评论 {}:{}", file.path, self.hosting.line),
+                                        tf(
+                                            "评论 {0}:{1}",
+                                            &[
+                                                ("0", format!("{}", file.path)),
+                                                ("1", format!("{}", self.hosting.line)),
+                                            ],
+                                        ),
                                         HostingAction::Inline {
                                             pull: detail.pull.clone(),
                                             body: self.hosting.comment.clone(),
@@ -523,14 +619,15 @@ impl Workbench {
                         if self.preferences.review_submissions.contains(&draft_key) {
                             ui.colored_label(
                                 egui::Color32::YELLOW,
-                                "上次评审提交未确认。请先检查服务端评论和草稿，避免重复发布。",
+                                tr("上次评审提交未确认。请先检查服务端评论和草稿，避免重复发布。"),
                             );
                             ui.horizontal(|ui| {
-                                if ui.button("已核对未发布，允许重新提交").clicked() {
+                                if ui.button(tr("已核对未发布，允许重新提交")).clicked()
+                                {
                                     self.preferences.review_submissions.remove(&draft_key);
                                     self.save_preferences = true;
                                 }
-                                if ui.button("已确认发布，清除本地草稿").clicked() {
+                                if ui.button(tr("已确认发布，清除本地草稿")).clicked() {
                                     self.preferences.review_submissions.remove(&draft_key);
                                     self.preferences.review_drafts.remove(&draft_key);
                                     self.save_preferences = true;
@@ -538,9 +635,9 @@ impl Workbench {
                             });
                         }
                         if !drafts.is_empty() {
-                            ui.label(format!(
-                                "Pending Review · {} 条本地草稿，绑定当前提交",
-                                drafts.len()
+                            ui.label(tf(
+                                "Pending Review · {0} 条本地草稿，绑定当前提交",
+                                &[("0", format!("{}", drafts.len()))],
                             ));
                             egui::ScrollArea::vertical()
                                 .id_salt("pending-review")
@@ -558,7 +655,7 @@ impl Workbench {
                                                         .preferences
                                                         .review_submissions
                                                         .contains(&draft_key),
-                                                    egui::Button::new("Remove").small(),
+                                                    egui::Button::new(tr("Remove")).small(),
                                                 )
                                                 .clicked()
                                             {
@@ -577,7 +674,7 @@ impl Workbench {
                         }
                         ui.separator();
                         ui.horizontal(|ui| {
-                            egui::ComboBox::from_label("Checkout remote")
+                            egui::ComboBox::from_label(tr("Checkout remote"))
                                 .selected_text(&self.hosting.checkout_remote)
                                 .show_ui(ui, |ui| {
                                     if let Some(state) = &self.state {
@@ -590,7 +687,7 @@ impl Workbench {
                                         }
                                     }
                                 });
-                            if ui.button("Checkout Review Branch…").clicked() {
+                            if ui.button(tr("Checkout Review Branch…")).clicked() {
                                 let reference = format!(
                                     "refs/{}/{}/head",
                                     if self.hosting.account.provider == Provider::GitHub {
@@ -601,11 +698,13 @@ impl Workbench {
                                     detail.pull.number
                                 );
                                 self.confirmation = Some((
-                                    format!(
-                                        "从 {} 拉取 #{}, 新建 review/{}？",
-                                        self.hosting.checkout_remote,
-                                        detail.pull.number,
-                                        detail.pull.number
+                                    tf(
+                                        "从 {0} 拉取 #{1}, 新建 review/{2}？",
+                                        &[
+                                            ("0", format!("{}", self.hosting.checkout_remote)),
+                                            ("1", format!("{}", detail.pull.number)),
+                                            ("2", format!("{}", detail.pull.number)),
+                                        ],
                                     ),
                                     Action::Advanced(Advanced::CheckoutReview {
                                         remote: self.hosting.checkout_remote.clone(),
@@ -616,10 +715,11 @@ impl Workbench {
                                 ));
                             }
                             if self.hosting.account.provider == Provider::GitLab
-                                && ui.button("Rebase Source…").clicked()
+                                && ui.button(tr("Rebase Source…")).clicked()
                             {
                                 self.hosting.confirmation = Some((
-                                    "请求 GitLab 变基源分支；完成后需重新刷新、审阅并合并。".into(),
+                                    tr("请求 GitLab 变基源分支；完成后需重新刷新、审阅并合并。")
+                                        .into(),
                                     HostingAction::Rebase {
                                         pull: detail.pull.clone(),
                                     },
@@ -628,7 +728,7 @@ impl Workbench {
                         });
                         ui.horizontal(|ui| {
                             egui::ComboBox::from_id_salt("merge-method")
-                                .selected_text(&self.hosting.merge_method)
+                                .selected_text(tr(&self.hosting.merge_method))
                                 .show_ui(ui, |ui| {
                                     for value in ["merge", "squash", "rebase"] {
                                         if self.hosting.account.provider == Provider::GitHub
@@ -637,18 +737,20 @@ impl Workbench {
                                             ui.selectable_value(
                                                 &mut self.hosting.merge_method,
                                                 value.into(),
-                                                value,
+                                                tr(value),
                                             );
                                         }
                                     }
                                 });
-                            if ui.button("Merge…").clicked() {
+                            if ui.button(tr("Merge…")).clicked() {
                                 self.hosting.confirmation = Some((
-                                    format!(
-                                        "合并 #{} 至 {}（{}）",
-                                        detail.pull.number,
-                                        detail.pull.base,
-                                        self.hosting.merge_method
+                                    tf(
+                                        "合并 #{0} 至 {1}（{2}）",
+                                        &[
+                                            ("0", format!("{}", detail.pull.number)),
+                                            ("1", format!("{}", detail.pull.base)),
+                                            ("2", format!("{}", tr(&self.hosting.merge_method))),
+                                        ],
                                     ),
                                     HostingAction::Merge {
                                         pull: detail.pull.clone(),
@@ -657,9 +759,9 @@ impl Workbench {
                                 ));
                             }
                             for (label, open) in [("Close…", false), ("Reopen…", true)] {
-                                if ui.button(label).clicked() {
+                                if ui.button(tr(label)).clicked() {
                                     self.hosting.confirmation = Some((
-                                        format!("{label} #{}", detail.pull.number),
+                                        format!("{} #{}", tr(label), detail.pull.number),
                                         HostingAction::State {
                                             pull: detail.pull.clone(),
                                             open,
@@ -675,72 +777,66 @@ impl Workbench {
             }
         }
         if let Some((message, action)) = self.hosting.confirmation.clone() {
-            let mut open = true;
-            egui::Window::new("Confirm Remote Action")
-                .open(&mut open)
-                .collapsible(false)
-                .show(ctx, |ui| {
-                    ui.label(format!(
-                        "{:?} · {}",
-                        self.hosting.account.provider, self.hosting.account.project
-                    ));
-                    ui.label(&message);
-                    match &action {
-                        HostingAction::ReviewBatch { body, comments, .. } => {
-                            ui.label(body);
-                            egui::ScrollArea::vertical()
-                                .max_height(280.0)
-                                .show(ui, |ui| {
-                                    for comment in comments {
-                                        ui.label(format!(
-                                            "{}:{}\n{}",
-                                            comment.path, comment.line, comment.body
-                                        ));
-                                        ui.separator();
-                                    }
-                                });
-                        }
-                        HostingAction::Comment { body, .. }
-                        | HostingAction::ThreadReply { body, .. }
-                        | HostingAction::Review { body, .. }
-                        | HostingAction::Inline { body, .. }
-                        | HostingAction::Create { body, .. } => {
-                            ui.label(body);
-                        }
-                        _ => {}
+            egui::Modal::new(egui::Id::new("confirm-hosting-operation")).show(ctx, |ui| {
+                ui.set_width(580.0);
+                ui.heading(tr("Confirm Remote Action"));
+                ui.add_space(12.0);
+                ui.label(format!(
+                    "{:?} · {}",
+                    self.hosting.account.provider, self.hosting.account.project
+                ));
+                ui.label(&message);
+                match &action {
+                    HostingAction::ReviewBatch { body, comments, .. } => {
+                        ui.label(body);
+                        egui::ScrollArea::vertical()
+                            .max_height(280.0)
+                            .show(ui, |ui| {
+                                for comment in comments {
+                                    ui.label(format!(
+                                        "{}:{}\n{}",
+                                        comment.path, comment.line, comment.body
+                                    ));
+                                    ui.separator();
+                                }
+                            });
                     }
-                    if ui
-                        .add_enabled(!self.busy, egui::Button::new("Confirm"))
-                        .clicked()
-                    {
-                        if let HostingAction::ReviewBatch { pull, .. } = &action {
-                            self.preferences.review_submissions.insert(
-                                crate::hosting::review_draft_key(&self.hosting.account, pull),
-                            );
-                            self.save_preferences = true;
-                            // Flush the attempt marker at the end of this frame
-                            // before the worker sends any remote writes next frame.
-                            self.followups.push_front((
-                                Job::HostingWrite(self.hosting.account.clone(), action),
-                                "正在提交到托管服务…",
-                            ));
-                            ctx.request_repaint();
-                        } else {
-                            self.submit(
-                                Job::HostingWrite(self.hosting.account.clone(), action),
-                                "正在提交到托管服务…",
-                            );
-                        }
-                        self.hosting.confirmation = None;
-                        self.hosting.create_open = false;
+                    HostingAction::Comment { body, .. }
+                    | HostingAction::ThreadReply { body, .. }
+                    | HostingAction::Review { body, .. }
+                    | HostingAction::Inline { body, .. }
+                    | HostingAction::Create { body, .. } => {
+                        ui.label(body);
                     }
-                    if ui.button("Cancel").clicked() {
-                        self.hosting.confirmation = None;
+                    _ => {}
+                }
+                let decision = form_ui::footer(ui, "Confirm", !self.busy);
+                if decision == form_ui::FormAction::Submit {
+                    if let HostingAction::ReviewBatch { pull, .. } = &action {
+                        self.preferences.review_submissions.insert(
+                            crate::hosting::review_draft_key(&self.hosting.account, pull),
+                        );
+                        self.save_preferences = true;
+                        // Flush the attempt marker at the end of this frame
+                        // before the worker sends any remote writes next frame.
+                        self.followups.push_front((
+                            Job::HostingWrite(self.hosting.account.clone(), action),
+                            tr("正在提交到托管服务…"),
+                        ));
+                        ctx.request_repaint();
+                    } else {
+                        self.submit(
+                            Job::HostingWrite(self.hosting.account.clone(), action),
+                            tr("正在提交到托管服务…"),
+                        );
                     }
-                });
-            if !open {
-                self.hosting.confirmation = None;
-            }
+                    self.hosting.confirmation = None;
+                    self.hosting.create_open = false;
+                }
+                if decision == form_ui::FormAction::Cancel {
+                    self.hosting.confirmation = None;
+                }
+            });
         }
     }
 }

@@ -19,7 +19,7 @@ NuGet 的服务索引读取和包上传都需要认证。工作流通过命名�
 ## 分发格式
 
 - [Releases](https://github.com/roolefight/git4codex/releases)：便携 ZIP、NuGet 包与 SHA-256。解压后直接运行 EXE，或运行 `install.ps1` 创建当前用户安装和开始菜单入口。
-- [Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)：`GitWorkbench.Desktop`，NuGet 源为 `https://nuget.pkg.github.com/roolefight/index.json`。原生程序位于包内 `tools/win-x64/`，不需要 .NET 运行时。
+- [Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)：`GITFROMIDEA.Desktop`（0.9.0 起，旧包名 `GitWorkbench.Desktop` 保留），NuGet 源为 `https://nuget.pkg.github.com/roolefight/index.json`。原生程序位于包内 `tools/win-x64/`，不需要 .NET 运行时。
 
 包中包括项目 MIT 许可证、JetBrains 图标和配色来源、语法定义与 Rust 依赖许可证。运行时依赖系统 Git，不包含开发依赖目录、令牌、日志或用户配置。
 

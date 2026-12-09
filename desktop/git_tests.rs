@@ -367,7 +367,7 @@ fn merge_conflict_resolve_continue_and_rebase_abort() {
     assert!(snapshot(root).unwrap().changes.is_empty());
 }
 #[test]
-fn partial_hunks_only_change_selected_index_region() {
+fn partial_lines_leave_other_hunks_out_of_the_index() {
     let repo = repository();
     let root = repo.path();
     let original = (0..90).map(|n| format!("line {n}\n")).collect::<String>();
@@ -381,9 +381,9 @@ fn partial_hunks_only_change_selected_index_region() {
     .unwrap();
     perform(
         root,
-        Advanced::Hunk {
+        Advanced::Lines {
             file: "file.txt".into(),
-            index: 0,
+            lines: [(true, 3), (false, 3)].into(),
             unstage: false,
         },
     )
@@ -393,9 +393,9 @@ fn partial_hunks_only_change_selected_index_region() {
     assert!(!staged.contains("second change"));
     perform(
         root,
-        Advanced::Hunk {
+        Advanced::Lines {
             file: "file.txt".into(),
-            index: 0,
+            lines: [(true, 3), (false, 3)].into(),
             unstage: true,
         },
     )
@@ -406,6 +406,190 @@ fn partial_hunks_only_change_selected_index_region() {
             .unwrap()
             .contains("second change")
     );
+}
+
+#[test]
+fn partial_lines_commit_only_selected_replacements_and_preserve_working_files() {
+    let repo = repository();
+    let root = repo.path();
+    commit(root, "中文 name.txt", "one\ntwo\nthree\nfour\n");
+    let working = "ONE\ntwo\nTHREE\nfour\n";
+    fs::write(root.join("中文 name.txt"), working).unwrap();
+    perform(
+        root,
+        Advanced::Lines {
+            file: "中文 name.txt".into(),
+            lines: [(true, 1), (false, 1)].into(),
+            unstage: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        run(root, &["show", ":中文 name.txt"]).unwrap(),
+        "ONE\ntwo\nthree\nfour\n"
+    );
+    assert_eq!(
+        fs::read_to_string(root.join("中文 name.txt")).unwrap(),
+        working
+    );
+    let state = snapshot(root).unwrap();
+    mutate(
+        root,
+        &state.version,
+        &Action::Commit("Selected replacement".into()),
+    )
+    .unwrap();
+    assert_eq!(
+        run(root, &["show", "HEAD:中文 name.txt"]).unwrap(),
+        "ONE\ntwo\nthree\nfour\n"
+    );
+    assert!(run(root, &["diff"]).unwrap().contains("+THREE"));
+    assert!(run(root, &["diff", "--cached"]).unwrap().is_empty());
+}
+
+#[test]
+fn partial_lines_handle_new_deleted_files_crlf_and_missing_final_newline() {
+    let repo = repository();
+    let root = repo.path();
+    commit(root, "base", "base\n");
+    fs::write(root.join("new.txt"), "one\r\ntwo\r\nlast").unwrap();
+    perform(
+        root,
+        Advanced::Lines {
+            file: "new.txt".into(),
+            lines: [(false, 1)].into(),
+            unstage: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(run(root, &["show", ":new.txt"]).unwrap(), "one\r\n");
+    assert_eq!(
+        fs::read(root.join("new.txt")).unwrap(),
+        b"one\r\ntwo\r\nlast"
+    );
+    run(root, &["add", "new.txt"]).unwrap();
+    perform(
+        root,
+        Advanced::Lines {
+            file: "new.txt".into(),
+            lines: [(false, 2)].into(),
+            unstage: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(run(root, &["show", ":new.txt"]).unwrap(), "one\r\nlast");
+    perform(
+        root,
+        Advanced::Lines {
+            file: "new.txt".into(),
+            lines: [(false, 1), (false, 2)].into(),
+            unstage: true,
+        },
+    )
+    .unwrap();
+    assert!(run(root, &["ls-files", "--error-unmatch", "new.txt"]).is_err());
+    commit(root, "deleted.txt", "one\ntwo\nthree\n");
+    fs::remove_file(root.join("deleted.txt")).unwrap();
+    perform(
+        root,
+        Advanced::Lines {
+            file: "deleted.txt".into(),
+            lines: [(true, 2)].into(),
+            unstage: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        run(root, &["show", ":deleted.txt"]).unwrap(),
+        "one\nthree\n"
+    );
+    assert!(!root.join("deleted.txt").exists());
+    perform(
+        root,
+        Advanced::Lines {
+            file: "deleted.txt".into(),
+            lines: [(true, 1), (true, 2)].into(),
+            unstage: false,
+        },
+    )
+    .unwrap();
+    assert!(run(root, &["ls-files", "--error-unmatch", "deleted.txt"]).is_err());
+    perform(
+        root,
+        Advanced::Lines {
+            file: "deleted.txt".into(),
+            lines: [(true, 2)].into(),
+            unstage: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(run(root, &["show", ":deleted.txt"]).unwrap(), "two\n");
+}
+
+#[test]
+fn partial_lines_reject_stale_choices_and_handle_offsets_across_hunks() {
+    let repo = repository();
+    let root = repo.path();
+    let original = (1..=90)
+        .map(|line| format!("line {line}\n"))
+        .collect::<String>();
+    commit(root, "file.txt", &original);
+    let working = original
+        .replace("line 2\n", "first\nextra\n")
+        .replace("line 80\n", "last\n");
+    fs::write(root.join("file.txt"), &working).unwrap();
+    let selection = [(true, 2), (false, 2), (false, 3), (true, 80), (false, 81)].into();
+    perform(
+        root,
+        Advanced::Lines {
+            file: "file.txt".into(),
+            lines: selection,
+            unstage: false,
+        },
+    )
+    .unwrap();
+    assert_eq!(run(root, &["show", ":file.txt"]).unwrap(), working);
+    perform(
+        root,
+        Advanced::Lines {
+            file: "file.txt".into(),
+            lines: [(true, 2), (false, 2), (false, 3)].into(),
+            unstage: true,
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        run(root, &["show", ":file.txt"]).unwrap(),
+        original.replace("line 80\n", "last\n")
+    );
+    let before = run(root, &["write-tree"]).unwrap();
+    assert!(
+        perform(
+            root,
+            Advanced::Lines {
+                file: "file.txt".into(),
+                lines: [(false, 500)].into(),
+                unstage: false
+            }
+        )
+        .is_err()
+    );
+    assert_eq!(run(root, &["write-tree"]).unwrap(), before);
+    let stale = snapshot(root).unwrap();
+    fs::write(root.join("file.txt"), "external change\n").unwrap();
+    assert!(
+        mutate(
+            root,
+            &stale.version,
+            &Action::Advanced(Advanced::Lines {
+                file: "file.txt".into(),
+                lines: [(false, 2)].into(),
+                unstage: false
+            })
+        )
+        .is_err()
+    );
+    assert_eq!(run(root, &["write-tree"]).unwrap(), before);
 }
 #[test]
 fn cherry_pick_revert_reset_and_branch_tag_lifecycle() {

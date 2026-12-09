@@ -1,4 +1,5 @@
 // Git command semantics are ported by behavior from git4idea; see docs/desktop.md.
+use crate::i18n::{tf, tr};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
@@ -18,6 +19,8 @@ mod operations;
 pub use operations::{Advanced, ResetMode, advanced, compare, setup};
 #[path = "file_history.rs"]
 mod file_history;
+#[path = "partial.rs"]
+pub mod partial;
 #[path = "rebase.rs"]
 pub mod rebase;
 pub use file_history::{
@@ -71,7 +74,7 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
     }
     let mut child = command
         .spawn()
-        .map_err(|e| format!("无法启动系统 Git：{e}"))?;
+        .map_err(|e| tf("无法启动系统 Git：{e}", &[("e", format!("{}", e))]))?;
     fn reader(stream: impl Read + Send + 'static) -> mpsc::Receiver<Result<Vec<u8>>> {
         let (tx, rx) = mpsc::channel();
         thread::spawn(move || {
@@ -82,7 +85,7 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
                 .map_err(|e| e.to_string())
                 .and_then(|_| {
                     if bytes.len() as u64 > OUTPUT_LIMIT {
-                        Err("结果超过 8 MiB，请缩小查看范围。".into())
+                        Err(tr("结果超过 8 MiB，请缩小查看范围。").into())
                     } else {
                         Ok(bytes)
                     }
@@ -116,7 +119,7 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
         if started.elapsed() > Duration::from_secs(120) {
             let _ = child.kill();
             let _ = child.wait();
-            return Err("Git 操作超时；可能已完成部分操作，请刷新检查。".into());
+            return Err(tr("Git 操作超时；可能已完成部分操作，请刷新检查。").into());
         }
         thread::sleep(Duration::from_millis(20));
     };
@@ -144,7 +147,7 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
 pub fn run(root: &Path, args: &[&str]) -> Result<String> {
     let (success, bytes) = output(root, args)?;
     let text =
-        String::from_utf8(bytes).map_err(|_| "路径或 Git 输出不是 UTF-8，未执行后续操作。")?;
+        String::from_utf8(bytes).map_err(|_| tr("路径或 Git 输出不是 UTF-8，未执行后续操作。"))?;
     if success {
         Ok(text)
     } else {
@@ -209,7 +212,7 @@ pub fn snapshot(root: &Path) -> Result<Snapshot> {
     let mut changes = Vec::new();
     while let Some(record) = entries.next() {
         if record.len() < 4 {
-            return Err("Git 状态格式不完整。".into());
+            return Err(tr("Git 状态格式不完整。").into());
         }
         let index = record.as_bytes()[0] as char;
         let work = record.as_bytes()[1] as char;
@@ -352,7 +355,7 @@ pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
             .split(['/', '\\'])
             .any(|c| c == "." || c.trim_end() == ".." || c.eq_ignore_ascii_case(".git"))
     {
-        return Err("路径必须位于当前仓库内。".into());
+        return Err(tr("路径必须位于当前仓库内。").into());
     }
     let canonical = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let target = root.join(relative);
@@ -363,7 +366,7 @@ pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
                 .map_err(|e| e.to_string())?
                 .starts_with(&canonical)
             {
-                return Err("目录链接指向仓库外。".into());
+                return Err(tr("目录链接指向仓库外。").into());
             }
             break;
         }
@@ -376,12 +379,12 @@ pub fn reveal(root: &Path, relative: &str) -> Result<()> {
     let target = checked_path(root, relative)?;
     let mut existing = target.as_path();
     while !existing.exists() {
-        existing = existing.parent().ok_or("路径已不存在。")?;
+        existing = existing.parent().ok_or(tr("路径已不存在。"))?;
     }
     #[cfg(windows)]
     {
         let explorer =
-            PathBuf::from(std::env::var_os("SystemRoot").ok_or("找不到 Windows 目录。")?)
+            PathBuf::from(std::env::var_os("SystemRoot").ok_or(tr("找不到 Windows 目录。"))?)
                 .join("explorer.exe");
         let mut command = Command::new(explorer);
         if existing == target {
@@ -392,7 +395,7 @@ pub fn reveal(root: &Path, relative: &str) -> Result<()> {
     }
     #[cfg(not(windows))]
     {
-        Err("当前发行版仅支持 Windows 文件定位。".into())
+        Err(tr("当前发行版仅支持 Windows 文件定位。").into())
     }
 }
 
@@ -423,7 +426,7 @@ pub fn history_filtered(
     filter: &HistoryFilter,
 ) -> Result<Vec<Commit>> {
     if reference.starts_with('-') && reference != "--all" {
-        return Err("日志引用无效。".into());
+        return Err(tr("日志引用无效。").into());
     }
     if !filter.file.is_empty() {
         checked_path(root, &filter.file)?;
@@ -499,7 +502,7 @@ fn oid(value: &str) -> Result<()> {
     if (value.len() == 40 || value.len() == 64) && value.bytes().all(|b| b.is_ascii_hexdigit()) {
         Ok(())
     } else {
-        Err("提交标识无效。".into())
+        Err(tr("提交标识无效。").into())
     }
 }
 
@@ -543,16 +546,16 @@ pub fn diff(root: &Path, file: &str, staged: bool, commit: Option<&str>) -> Resu
     }
     let metadata = fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
     if metadata.file_type().is_symlink() {
-        return Ok("符号链接；请按整文件暂存。".into());
+        return Ok(tr("符号链接；请按整文件暂存。").into());
     }
     if metadata.len() > 2 * 1024 * 1024 {
-        return Ok("文件超过 2 MiB；已禁用文本预览，可按整文件暂存。".into());
+        return Ok(tr("文件超过 2 MiB；已禁用文本预览，可按整文件暂存。").into());
     }
     let bytes = fs::read(target).map_err(|e| e.to_string())?;
     if bytes.contains(&0) {
-        return Ok("Binary file — 二进制文件".into());
+        return Ok(tr("Binary file — 二进制文件").into());
     }
-    let text = String::from_utf8(bytes).map_err(|_| "非 UTF-8 文本，请使用外部编辑器查看。")?;
+    let text = String::from_utf8(bytes).map_err(|_| tr("非 UTF-8 文本，请使用外部编辑器查看。"))?;
     Ok(format!(
         "@@ -0,0 +1,{} @@\n{}",
         text.lines().count(),
@@ -571,18 +574,18 @@ pub struct PushPreview {
 }
 fn valid_branch(root: &Path, branch: &str) -> Result<()> {
     if branch.starts_with('-') || branch.contains("@{") {
-        return Err("分支名称无效。".into());
+        return Err(tr("分支名称无效。").into());
     }
     run(root, &["check-ref-format", &format!("refs/heads/{branch}")]).map(|_| ())
 }
 pub fn push_preview(root: &Path, remote: &str, target: &str) -> Result<PushPreview> {
     valid_branch(root, target)?;
     if !run(root, &["remote"])?.lines().any(|r| r == remote) {
-        return Err("请选择已配置的远端。".into());
+        return Err(tr("请选择已配置的远端。").into());
     }
     let urls = run(root, &["remote", "get-url", "--push", "--all", remote])?;
     if urls.lines().count() != 1 {
-        return Err("远端有多个推送地址，请先整理配置。".into());
+        return Err(tr("远端有多个推送地址，请先整理配置。").into());
     }
     let branch = run(root, &["symbolic-ref", "--short", "HEAD"])?
         .trim()
@@ -685,7 +688,7 @@ pub enum Action {
 pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
     let state = snapshot(root)?;
     if state.version != version {
-        return Err("仓库已被其他操作修改，请刷新并重新确认。".into());
+        return Err(tr("仓库已被其他操作修改，请刷新并重新确认。").into());
     }
     let recovery = matches!(
         action,
@@ -699,13 +702,15 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
             )
     );
     if (state.operation || state.changes.iter().any(Change::conflict)) && !recovery {
-        return Err("仓库存在冲突或未完成的 Git 操作，请先解决冲突，再继续或中止当前操作。".into());
+        return Err(
+            tr("仓库存在冲突或未完成的 Git 操作，请先解决冲突，再继续或中止当前操作。").into(),
+        );
     }
     match action {
         Action::Advanced(operation) => advanced(root, &state, operation)?,
         Action::Stage { files, unstage } => {
             if files.is_empty() {
-                return Err("未选择文件。".into());
+                return Err(tr("未选择文件。").into());
             }
             let mut paths = Vec::new();
             for file in files {
@@ -714,7 +719,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                     .changes
                     .iter()
                     .find(|c| &c.path == file)
-                    .ok_or("文件已不在改动列表中。")?;
+                    .ok_or(tr("文件已不在改动列表中。"))?;
                 if !unstage && change.conflict() {
                     if let Ok(text) = conflict::working_text(root, file) {
                         if conflict::parse(&text).map_or(true, |parts| {
@@ -722,7 +727,10 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                                 .iter()
                                 .any(|part| matches!(part, conflict::Part::Conflict { .. }))
                         }) {
-                            return Err(format!("{file} 仍有冲突标记，请先解决冲突再标记已解决。"));
+                            return Err(tf(
+                                "{file} 仍有冲突标记，请先解决冲突再标记已解决。",
+                                &[("file", format!("{}", file))],
+                            ));
                         }
                     }
                 }
@@ -753,7 +761,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
         }
         Action::Commit(message) => {
             if message.trim().is_empty() || !state.changes.iter().any(Change::staged) {
-                return Err("请暂存改动并填写提交说明。".into());
+                return Err(tr("请暂存改动并填写提交说明。").into());
             }
             run(root, &["commit", "-m", message])?;
         }
@@ -790,7 +798,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
         }
         Action::Fetch(remote) => {
             if !state.remotes.contains(remote) {
-                return Err("远端不存在。".into());
+                return Err(tr("远端不存在。").into());
             }
             run(
                 root,
@@ -812,7 +820,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                 || fresh.branch != preview.branch
                 || fresh.url != preview.url
             {
-                return Err("推送源或目标已变化，请重新审阅。".into());
+                return Err(tr("推送源或目标已变化，请重新审阅。").into());
             }
             let mirror = format!("remote.{}.mirror=false", preview.remote);
             let refspec = format!("{}:refs/heads/{}", preview.head, preview.target);
@@ -842,7 +850,12 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                         &preview.remote,
                     ],
                 )
-                .map_err(|e| format!("推送已成功，但上游设置失败：{e}"))?;
+                .map_err(|e| {
+                    tf(
+                        "推送已成功，但上游设置失败：{e}",
+                        &[("e", format!("{}", e))],
+                    )
+                })?;
                 run(
                     root,
                     &[
@@ -851,7 +864,12 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                         &format!("refs/heads/{}", preview.target),
                     ],
                 )
-                .map_err(|e| format!("推送已成功，但上游设置未完成：{e}"))?;
+                .map_err(|e| {
+                    tf(
+                        "推送已成功，但上游设置未完成：{e}",
+                        &[("e", format!("{}", e))],
+                    )
+                })?;
             }
         }
         Action::StashSave(message) => {
@@ -863,7 +881,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
         Action::StashApply(hash) => {
             oid(hash)?;
             if !state.changes.is_empty() {
-                return Err("请先提交或保存当前改动。".into());
+                return Err(tr("请先提交或保存当前改动。").into());
             }
             operations::protect_stash(root, hash)?;
             run(root, &["stash", "apply", hash])?;
@@ -874,7 +892,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                 .iter()
                 .any(|(r, h, _)| r == reference && h == hash)
             {
-                return Err("Stash 已变化。".into());
+                return Err(tr("Stash 已变化。").into());
             }
             run(root, &["stash", "drop", reference])?;
         }
@@ -885,9 +903,9 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
         } => {
             valid_branch(root, branch)?;
             if !path.is_absolute() || path.exists() || !path.parent().is_some_and(Path::is_dir) {
-                return Err("请选择已有父目录下的新绝对路径。".into());
+                return Err(tr("请选择已有父目录下的新绝对路径。").into());
             }
-            let destination = path.to_str().ok_or("路径编码无效。")?;
+            let destination = path.to_str().ok_or(tr("路径编码无效。"))?;
             if *create {
                 run(
                     root,
@@ -906,7 +924,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
             let index = trees
                 .iter()
                 .position(|t| same_directory(&t.path, path))
-                .ok_or("Worktree 已不在登记列表。")?;
+                .ok_or(tr("Worktree 已不在登记列表。"))?;
             let item = &trees[index];
             if index == 0
                 || same_directory(path, root)
@@ -914,14 +932,14 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                 || item.prunable
                 || item.detached
             {
-                return Err("不能移除主目录、当前目录或受保护的 Worktree。".into());
+                return Err(tr("不能移除主目录、当前目录或受保护的 Worktree。").into());
             }
             if fs::symlink_metadata(path)
                 .map_err(|e| e.to_string())?
                 .file_type()
                 .is_symlink()
             {
-                return Err("不能移除目录链接。".into());
+                return Err(tr("不能移除目录链接。").into());
             }
             let other = snapshot(path)?;
             if other.operation
@@ -938,7 +956,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                 )?
                 .is_empty()
             {
-                return Err("Worktree 中仍有改动、忽略文件或未完成操作。".into());
+                return Err(tr("Worktree 中仍有改动、忽略文件或未完成操作。").into());
             }
             run(
                 root,
@@ -946,7 +964,7 @@ pub fn mutate(root: &Path, version: &str, action: &Action) -> Result<()> {
                     "worktree",
                     "remove",
                     "--",
-                    item.path.to_str().ok_or("路径编码无效。")?,
+                    item.path.to_str().ok_or(tr("路径编码无效。"))?,
                 ],
             )?;
         }

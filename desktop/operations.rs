@@ -93,9 +93,9 @@ pub enum Advanced {
     },
     RemoteRemove(String),
     Restore(String),
-    Hunk {
+    Lines {
         file: String,
-        index: usize,
+        lines: std::collections::BTreeSet<super::partial::Line>,
         unstage: bool,
     },
     StashPop {
@@ -119,7 +119,7 @@ pub enum ResetMode {
 
 pub(super) fn revision(root: &Path, value: &str) -> Result<String> {
     if value.is_empty() || value.starts_with('-') || value.contains(['\0', '\n', '\r']) {
-        return Err("版本引用无效。".into());
+        return Err(tr("版本引用无效。").into());
     }
     run(
         root,
@@ -136,7 +136,7 @@ fn clean(state: &Snapshot) -> Result<()> {
     if state.changes.is_empty() {
         Ok(())
     } else {
-        Err("工作区有改动，请先提交或 Stash，再执行此操作。".into())
+        Err(tr("工作区有改动，请先提交或 Stash，再执行此操作。").into())
     }
 }
 pub(super) fn protect_ignored(root: &Path, target: &str) -> Result<()> {
@@ -181,8 +181,9 @@ fn reject_ignored_collisions(ignored: &str, tracked: &str) -> Result<()> {
                 || candidate.starts_with(&format!("{p}/"))
                 || p.starts_with(&format!("{candidate}/"))
         }) {
-            return Err(format!(
-                "目标版本会覆盖被忽略的文件或目录：{file}。请先移动或备份该文件。"
+            return Err(tf(
+                "目标版本会覆盖被忽略的文件或目录：{file}。请先移动或备份该文件。",
+                &[("file", format!("{}", file))],
             ));
         }
     }
@@ -199,7 +200,7 @@ pub(super) fn protect_stash(root: &Path, hash: &str) -> Result<()> {
 pub(super) fn pull(root: &Path, state: &Snapshot, mode: &str) -> Result<()> {
     clean(state)?;
     if state.upstream.is_empty() {
-        return Err("请先配置上游分支。".into());
+        return Err(tr("请先配置上游分支。").into());
     }
     let source = run(
         root,
@@ -212,11 +213,11 @@ pub(super) fn pull(root: &Path, state: &Snapshot, mode: &str) -> Result<()> {
     let (remote, reference) = source
         .trim_end()
         .split_once('\0')
-        .ok_or("上游配置不完整。")?;
+        .ok_or(tr("上游配置不完整。"))?;
     if (remote != "." && !state.remotes.iter().any(|r| r == remote))
         || !reference.starts_with("refs/heads/")
     {
-        return Err("上游必须是已配置远端的分支。".into());
+        return Err(tr("上游必须是已配置远端的分支。").into());
     }
     run(
         root,
@@ -234,7 +235,7 @@ pub(super) fn pull(root: &Path, state: &Snapshot, mode: &str) -> Result<()> {
     let target = revision(root, "FETCH_HEAD")?;
     let fresh = snapshot(root)?;
     if fresh.branch != state.branch || fresh.head != state.head || fresh.operation {
-        return Err("拉取期间当前分支发生变化，请刷新后重试。".into());
+        return Err(tr("拉取期间当前分支发生变化，请刷新后重试。").into());
     }
     clean(&fresh)?;
     if mode == "rebase" {
@@ -272,7 +273,7 @@ fn current_operation(root: &Path) -> Result<&'static str> {
             return Ok(operation);
         }
     }
-    Err("没有可以继续或中止的 Git 操作。".into())
+    Err(tr("没有可以继续或中止的 Git 操作。").into())
 }
 pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<()> {
     match operation {
@@ -310,10 +311,10 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::Unshallow(remote) => {
             if !state.remotes.contains(remote) {
-                return Err("请选择已配置远端。".into());
+                return Err(tr("请选择已配置远端。").into());
             }
             if run(root, &["rev-parse", "--is-shallow-repository"])?.trim() != "true" {
-                return Err("该仓库已经包含完整历史。".into());
+                return Err(tr("该仓库已经包含完整历史。").into());
             }
             run(
                 root,
@@ -329,7 +330,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::StashFiles(files) => {
             if files.is_empty() {
-                return Err("请先选择文件。".into());
+                return Err(tr("请先选择文件。").into());
             }
             let mut input = Vec::new();
             for file in files {
@@ -376,7 +377,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .iter()
                 .any(|(r, h, _)| r == reference && h == hash)
             {
-                return Err("Stash 已变化，请刷新。".into());
+                return Err(tr("Stash 已变化，请刷新。").into());
             }
             protect_stash(root, hash)?;
             protect_ignored(root, &format!("{hash}^1"))?;
@@ -384,13 +385,13 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::StashClear => {
             let Some((_, head, _)) = state.stashes.first() else {
-                return Err("没有 Stash。".into());
+                return Err(tr("没有 Stash。").into());
             };
             run(root, &["update-ref", "-d", "refs/stash", head])?;
         }
         Advanced::Shelve(message) => {
             if state.head.is_empty() {
-                return Err("Shelve 需要仓库已有初始提交。".into());
+                return Err(tr("Shelve 需要仓库已有初始提交。").into());
             }
             let paths: Vec<_> = state
                 .changes
@@ -399,7 +400,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .flat_map(|c| std::iter::once(c.path.clone()).chain(c.old.clone()))
                 .collect();
             if paths.is_empty() {
-                return Err("没有已跟踪的修改可 Shelve；新文件请先暂存。".into());
+                return Err(tr("没有已跟踪的修改可 Shelve；新文件请先暂存。").into());
             }
             let hash = run(root, &["stash", "create", message])?.trim().to_owned();
             oid(&hash)?;
@@ -429,9 +430,9 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 Some(&input),
             )?;
             if !success {
-                return Err(format!(
-                    "Shelf 已保存，但工作文件恢复未完成：{}",
-                    String::from_utf8_lossy(&error)
+                return Err(tf(
+                    "Shelf 已保存，但工作文件恢复未完成：{0}",
+                    &[("0", format!("{}", String::from_utf8_lossy(&error)))],
                 ));
             }
         }
@@ -445,7 +446,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .trim()
                     != hash
             {
-                return Err("Shelf 已变化，请刷新。".into());
+                return Err(tr("Shelf 已变化，请刷新。").into());
             }
             if matches!(operation, Advanced::Unshelve { .. }) {
                 clean(state)?;
@@ -457,7 +458,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::ExportPatch { path, staged } => {
             if !path.is_absolute() || path.exists() {
-                return Err("补丁目标必须为不存在的绝对文件路径。".into());
+                return Err(tr("补丁目标必须为不存在的绝对文件路径。").into());
             }
             let mut args = vec!["diff", "--binary", "--no-ext-diff", "--no-textconv"];
             if *staged {
@@ -479,7 +480,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::WorktreeRepair(path) => {
             if !path.is_absolute() || !path.is_dir() {
-                return Err("请选择已有 Worktree 的绝对目录。".into());
+                return Err(tr("请选择已有 Worktree 的绝对目录。").into());
             }
             run(
                 root,
@@ -487,27 +488,27 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                     "worktree",
                     "repair",
                     "--",
-                    path.to_str().ok_or("路径编码无效。")?,
+                    path.to_str().ok_or(tr("路径编码无效。"))?,
                 ],
             )?;
         }
         Advanced::WorktreeMove { from, to } => {
             if !to.is_absolute() || to.exists() || !to.parent().is_some_and(Path::is_dir) {
-                return Err("目标必须为父目录存在的新绝对路径。".into());
+                return Err(tr("目标必须为父目录存在的新绝对路径。").into());
             }
             let trees = worktrees(root)?;
             let tree = trees
                 .iter()
                 .skip(1)
                 .find(|t| same_directory(&t.path, from) && !t.locked && !t.prunable)
-                .ok_or("不能移动主工作树、已锁定或失效的工作树。")?;
+                .ok_or(tr("不能移动主工作树、已锁定或失效的工作树。"))?;
             if same_directory(from, root)
                 || fs::symlink_metadata(from)
                     .map_err(|e| e.to_string())?
                     .file_type()
                     .is_symlink()
             {
-                return Err("不能移动主工作树、当前工作树、已锁定或失效的工作树。".into());
+                return Err(tr("不能移动主工作树、当前工作树、已锁定或失效的工作树。").into());
             }
             run(
                 root,
@@ -515,8 +516,8 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                     "worktree",
                     "move",
                     "--",
-                    tree.path.to_str().ok_or("路径编码无效。")?,
-                    to.to_str().ok_or("路径编码无效。")?,
+                    tree.path.to_str().ok_or(tr("路径编码无效。"))?,
+                    to.to_str().ok_or(tr("路径编码无效。"))?,
                 ],
             )?;
         }
@@ -532,7 +533,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                     || reference.starts_with("refs/merge-requests/"))
                 || !reference.ends_with("/head")
             {
-                return Err("评审远端或引用无效。".into());
+                return Err(tr("评审远端或引用无效。").into());
             }
             oid(head)?;
             valid_branch(root, branch)?;
@@ -548,7 +549,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 ],
             )?;
             if run(root, &["rev-parse", "FETCH_HEAD"])?.trim() != head {
-                return Err("远端评审提交与已审阅版本不同，请刷新评审后再 Checkout。".into());
+                return Err(tr("远端评审提交与已审阅版本不同，请刷新评审后再 Checkout。").into());
             }
             run(
                 root,
@@ -565,7 +566,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         Advanced::InteractiveRebase(plan) => rebase::start(root, state, plan)?,
         Advanced::Amend(message) => {
             if state.head.is_empty() || message.trim().is_empty() {
-                return Err("Amend 需要已有提交与提交说明。".into());
+                return Err(tr("Amend 需要已有提交与提交说明。").into());
             }
             run(root, &["commit", "--amend", "-m", message])?;
         }
@@ -583,7 +584,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         Advanced::Skip => {
             let operation = current_operation(root)?;
             if operation == "merge" {
-                return Err("Merge 不支持 Skip。".into());
+                return Err(tr("Merge 不支持 Skip。").into());
             }
             if operation == "rebase" {
                 rebase::resume(root, "--skip")?;
@@ -600,7 +601,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 || fresh.branch != preview.branch
                 || fresh.url != preview.url
             {
-                return Err("推送源或目标已变化，请重新审阅。".into());
+                return Err(tr("推送源或目标已变化，请重新审阅。").into());
             }
             let mirror = format!("remote.{}.mirror=false", preview.remote);
             let lease = format!(
@@ -715,7 +716,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::Continue => {
             if state.changes.iter().any(Change::conflict) {
-                return Err("仍有未解决冲突，请选择冲突版本并标记已解决。".into());
+                return Err(tr("仍有未解决冲突，请选择冲突版本并标记已解决。").into());
             }
             let operation = current_operation(root)?;
             if operation == "rebase" {
@@ -740,12 +741,12 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .iter()
                 .any(|c| c.path == *file && c.conflict())
             {
-                return Err("该文件没有未解决冲突。".into());
+                return Err(tr("该文件没有未解决冲突。").into());
             }
             let flag = match side.as_str() {
                 "ours" => "--ours",
                 "theirs" => "--theirs",
-                _ => return Err("请选择当前或传入版本。".into()),
+                _ => return Err(tr("请选择当前或传入版本。").into()),
             };
             let stage = if side == "ours" { "2" } else { "3" };
             let entries = run(root, &["ls-files", "--unmerged", "-z", "--", file])?;
@@ -796,7 +797,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
             run(root, &["check-ref-format", &format!("refs/tags/{name}")])?;
             let target = revision(root, target)?;
             if name.starts_with('-') {
-                return Err("标签名称无效。".into());
+                return Err(tr("标签名称无效。").into());
             }
             if message.is_empty() {
                 run(root, &["tag", "--", name, &target])?;
@@ -819,7 +820,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 || url.starts_with('-')
                 || url.contains(['\0', '\n', '\r'])
             {
-                return Err("远端名称或地址无效。".into());
+                return Err(tr("远端名称或地址无效。").into());
             }
             let command = if matches!(operation, Advanced::RemoteAdd { .. }) {
                 "add"
@@ -830,7 +831,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
         }
         Advanced::RemoteRemove(name) => {
             if !state.remotes.contains(name) {
-                return Err("远端已不存在。".into());
+                return Err(tr("远端已不存在。").into());
             }
             run(root, &["remote", "remove", name])?;
         }
@@ -840,57 +841,17 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .changes
                 .iter()
                 .find(|c| c.path == *file)
-                .ok_or("文件已不在改动列表。")?;
+                .ok_or(tr("文件已不在改动列表。"))?;
             if change.index == '?' {
-                return Err("未跟踪文件不执行不可恢复删除，请在资源管理器中处理。".into());
+                return Err(tr("未跟踪文件不执行不可恢复删除，请在资源管理器中处理。").into());
             }
             run(root, &["restore", "--worktree", "--", file])?;
         }
-        Advanced::Hunk {
+        Advanced::Lines {
             file,
-            index,
+            lines,
             unstage,
-        } => {
-            checked_path(root, file)?;
-            let change = state
-                .changes
-                .iter()
-                .find(|c| c.path == *file)
-                .ok_or("文件已不在改动列表。")?;
-            if change.old.is_some()
-                || change.index == '?'
-                || change.index == 'A'
-                || change.index == 'D'
-                || change.work == 'D'
-            {
-                return Err("此类改动请按整文件操作。".into());
-            }
-            let patch = diff(root, file, *unstage, None)?;
-            let start = patch.find("@@ ").ok_or("没有文本差异块。")?;
-            let chunks: Vec<_> = patch[start..].split_inclusive('\n').fold(
-                Vec::<String>::new(),
-                |mut chunks, line| {
-                    if line.starts_with("@@ ") {
-                        chunks.push(String::new());
-                    }
-                    if let Some(chunk) = chunks.last_mut() {
-                        chunk.push_str(line);
-                    }
-                    chunks
-                },
-            );
-            let chunk = chunks.get(*index).ok_or("差异块已不存在。")?;
-            let selected = format!("{}{chunk}", &patch[..start]);
-            let mut args = vec!["apply", "--cached", "--whitespace=nowarn"];
-            if *unstage {
-                args.push("--reverse");
-            }
-            args.push("-");
-            let (success, bytes) = output_with_input(root, &args, Some(selected.as_bytes()))?;
-            if !success {
-                return Err(String::from_utf8_lossy(&bytes).into());
-            }
-        }
+        } => super::partial::apply(root, state, file, lines, *unstage)?,
         Advanced::StashPop { reference, hash } => {
             clean(state)?;
             if !state
@@ -898,16 +859,16 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .iter()
                 .any(|(r, h, _)| r == reference && h == hash)
             {
-                return Err("Stash 已变化。".into());
+                return Err(tr("Stash 已变化。").into());
             }
             protect_stash(root, hash)?;
             run(root, &["stash", "pop", reference])?;
         }
         Advanced::ApplyPatch(path) => {
             if !path.is_absolute() || !path.is_file() {
-                return Err("请选择已有的补丁文件。".into());
+                return Err(tr("请选择已有的补丁文件。").into());
             }
-            let patch = path.to_str().ok_or("路径编码无效。")?;
+            let patch = path.to_str().ok_or(tr("路径编码无效。"))?;
             run(root, &["apply", "--check", "--", patch])?;
             run(root, &["apply", "--", patch])?;
         }
@@ -917,14 +878,14 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
                 .iter()
                 .skip(1)
                 .find(|t| &t.path == path || same_directory(&t.path, path))
-                .ok_or("请选择登记的关联 Worktree。")?;
+                .ok_or(tr("请选择登记的关联 Worktree。"))?;
             run(
                 root,
                 &[
                     "worktree",
                     if *lock { "lock" } else { "unlock" },
                     "--",
-                    tree.path.to_str().ok_or("路径编码无效。")?,
+                    tree.path.to_str().ok_or(tr("路径编码无效。"))?,
                 ],
             )?;
         }
@@ -941,7 +902,7 @@ pub fn advanced(root: &Path, state: &Snapshot, operation: &Advanced) -> Result<(
 
 pub fn setup(directory: &Path, url: Option<&str>) -> Result<Snapshot> {
     if !directory.is_absolute() {
-        return Err("请选择绝对目录。".into());
+        return Err(tr("请选择绝对目录。").into());
     }
     if let Some(url) = url {
         if directory.exists()
@@ -949,24 +910,24 @@ pub fn setup(directory: &Path, url: Option<&str>) -> Result<Snapshot> {
             || url.starts_with('-')
             || url.contains(['\0', '\n', '\r'])
         {
-            return Err("Clone 需要新目录和有效地址。".into());
+            return Err(tr("Clone 需要新目录和有效地址。").into());
         }
-        let parent = directory.parent().ok_or("目标目录无效。")?;
+        let parent = directory.parent().ok_or(tr("目标目录无效。"))?;
         run(
             parent,
             &[
                 "clone",
                 "--",
                 url,
-                directory.to_str().ok_or("路径编码无效。")?,
+                directory.to_str().ok_or(tr("路径编码无效。"))?,
             ],
         )?;
     } else {
         if !directory.is_dir() {
-            return Err("Init 需要一个已存在的目录。".into());
+            return Err(tr("Init 需要一个已存在的目录。").into());
         }
         if run(directory, &["rev-parse", "--show-toplevel"]).is_ok() {
-            return Err("该目录已位于 Git 仓库中。".into());
+            return Err(tr("该目录已位于 Git 仓库中。").into());
         }
         run(directory, &["init", "-b", "main"])?;
     }
