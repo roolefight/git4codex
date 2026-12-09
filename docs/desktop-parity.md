@@ -33,14 +33,14 @@
 ## 发布与资源占用
 
 - Cargo 为当前入口；旧插件源码归档到 `legacy/codex-plugin/`，不参与构建。
-- 0.9.0 本机全部 54 项测试通过，包含局部提交与取消暂存、语言资源和旧配置兼容性。GitHub 干净 Windows 环境的上一版 49 项测试及原生变基编辑器验收已通过；本版线上结果以发布工作流为准。测试涵盖临时 Git 仓库、托管接口、语法、行内 Diff、冲突块和文件选择。
+- 0.9.0 本机全部 54 项测试通过，包含局部提交与取消暂存、语言资源和旧配置兼容性；[GitHub 干净 Windows 环境](https://github.com/roolefight/git4codex/actions/runs/48217168394)的测试、发布构建和原生变基编辑器验收同样通过。测试涵盖临时 Git 仓库、托管接口、语法、行内 Diff、冲突块和文件选择。
 - EXE 静态链接 C 运行库，依赖检查只包含 Windows 系统 DLL。仍需 PATH 中有系统 Git。
 - 0.9.0 完整窗口小仓库采样：工作集约 148 MiB、私有内存约 95 MiB；上一版 3,000 个额外改动文件约 163 / 111 MiB。关闭过程中的内存下降不计入测量。此结果不是所有仓库和设备的保证值。
 - 换用静态链接的 Oniguruma 后，相同 TS Diff 从约 224 / 172 MiB 降到上述水平；语法测试从约 4 秒降到 0.08 秒。空闲按事件重绘，测试模式每秒触发一次采样重绘。
 - 曾有一次测试读入旧窗口尺寸，仅生成 64×64 截图，该次数据作废。现在测试使用独立配置并核对截图尺寸。
 - Releases 采用便携 ZIP；Packages 采用包含相同原生程序的 NuGet 包，附许可证和 SHA-256。
 - 发布工作流已切换 Rust。0.8.0 在 GitHub Windows 环境因 Worktree 路径写法差异未通过测试，因此没有发布下载包。0.8.1 修复目录身份比较，并验证主目录、当前目录、锁定目录和忽略文件保护；已推送标签不重写。发布状态以 GitHub Actions 和 Releases 为准。
-- [0.8.1 开发预览](https://github.com/roolefight/git4codex/releases/tag/v0.8.1)已发布。`GitWorkbench.Desktop` 0.8.1 在 GitHub Packages 为公开包，已关联 `roolefight/git4codex`；[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48111266685)验证了四个下载文件、SHA-256、版本和仓库关联。本机安装也已对齐线上 EXE。
+- [0.9.0 开发预览](https://github.com/roolefight/git4codex/releases/tag/v0.9.0)已发布。[GITFROMIDEA.Desktop](https://github.com/users/roolefight/packages/nuget/package/GITFROMIDEA.Desktop) 0.9.0 为公开包，已关联 `roolefight/git4codex`；[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48218255688)验证了四个下载文件、SHA-256、版本和仓库关联。本机安装已对齐线上 EXE。旧版 `GitWorkbench.Desktop` 0.8.1 继续保留。
 
 ## 完整目标尚需完成
 
