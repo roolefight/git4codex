@@ -63,41 +63,83 @@ pub fn install(ctx: &egui::Context) {
     ctx.set_style(style);
 }
 
-// Tool-window header tabs: flat Gray2/Gray3 surface and Blue6 underline,
-// matching ToolWindow.Header / HeaderTab in IntelliJ New UI.
-pub fn tool_tab(ui: &mut egui::Ui, label: &str, selected: bool, focused: bool) -> egui::Response {
+// IslandsTabPainter: 4 px horizontal inset, 28 px selected surface inside
+// the 41 px tool-window header, 12 px arc (6 px radius), no underline.
+// Colors are the tab-selected tokens from ManyIslandsDark.theme.json.
+pub fn tool_tab(
+    ui: &mut egui::Ui,
+    label: &str,
+    selected: bool,
+    focused: bool,
+    closable: bool,
+) -> (egui::Response, bool) {
     let text = ui.painter().layout_no_wrap(
         label.into(),
         FontId::proportional(14.0),
-        if selected {
-            Color32::from_rgb(223, 225, 229)
-        } else {
-            Color32::from_rgb(157, 160, 168)
-        },
+        Color32::from_rgb(223, 225, 229),
     );
-    let (rect, response) =
-        ui.allocate_exact_size(egui::vec2(text.size().x + 28.0, 41.0), egui::Sense::click());
-    if response.hovered() {
-        ui.painter()
-            .rect_filled(rect, 0.0, Color32::from_rgb(57, 59, 64));
-    }
-    if selected {
-        ui.painter().rect_filled(
-            egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 3.0), rect.max),
-            2.0,
-            if focused {
-                Color32::from_rgb(53, 116, 240)
-            } else {
-                Color32::from_rgb(111, 115, 122)
-            },
+    let width =
+        (text.size().x + 24.0 + if closable { 24.0 } else { 0.0 }).min(ui.available_width());
+    let (rect, response) = ui.allocate_exact_size(egui::vec2(width, 41.0), egui::Sense::click());
+    let surface = egui::Rect::from_min_size(
+        rect.min + egui::vec2(4.0, 6.0),
+        egui::vec2((rect.width() - 8.0).max(0.0), 28.0),
+    );
+    let (fill, border) = if selected && focused {
+        (
+            Color32::from_rgb(35, 53, 88),
+            Color32::from_rgb(46, 77, 137),
+        )
+    } else if selected {
+        (Color32::from_rgb(38, 40, 44), Color32::from_rgb(64, 67, 74))
+    } else if response.hovered() {
+        (Color32::from_white_alpha(26), Color32::TRANSPARENT)
+    } else {
+        (Color32::TRANSPARENT, Color32::TRANSPARENT)
+    };
+    ui.painter().rect(
+        surface,
+        6.0,
+        fill,
+        Stroke::new(1.0, border),
+        egui::StrokeKind::Inside,
+    );
+    let text_rect = egui::Rect::from_min_max(
+        rect.min,
+        egui::pos2(
+            rect.right() - if closable { 28.0 } else { 12.0 },
+            rect.bottom(),
+        ),
+    );
+    ui.painter()
+        .with_clip_rect(text_rect.intersect(ui.clip_rect()))
+        .galley(
+            egui::pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0),
+            text,
+            Color32::WHITE,
         );
-    }
-    ui.painter().galley(
-        egui::pos2(rect.left() + 12.0, rect.center().y - text.size().y / 2.0),
-        text,
-        Color32::WHITE,
-    );
-    response
+    let closed = if closable {
+        let close_rect = egui::Rect::from_center_size(
+            egui::pos2(rect.right() - 18.0, rect.center().y),
+            egui::vec2(20.0, 20.0),
+        );
+        let close = ui.interact(close_rect, response.id.with("close"), egui::Sense::click());
+        if close.hovered() {
+            ui.painter()
+                .rect_filled(close_rect, 4.0, Color32::from_white_alpha(26));
+        }
+        egui::Image::new(egui::include_image!(
+            "assets/jetbrains/log_closeSmall_dark.svg"
+        ))
+        .paint_at(
+            ui,
+            egui::Rect::from_center_size(close_rect.center(), egui::vec2(16.0, 16.0)),
+        );
+        close.on_hover_text(crate::i18n::tr("Close Tab")).clicked()
+    } else {
+        false
+    };
+    (response.on_hover_text(label), closed)
 }
 
 // ActionButtonLook: toolbar actions have no idle border or background.
@@ -204,7 +246,7 @@ mod tests {
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             ui.set_min_height(ui.available_height());
-                            tool_tab(ui, "Log", true, true);
+                            tool_tab(ui, "Log", true, true, false);
                             panel_body(ui, |ui| {
                                 ui.allocate_space(egui::vec2(100.0, content_height));
                             });

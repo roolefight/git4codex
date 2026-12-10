@@ -1,4 +1,4 @@
-param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks','FileSwitch','StartupMaximized','RestoreMaximized')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
+param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks','FileSwitch','LogLayout','StartupMaximized','RestoreMaximized')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
@@ -113,6 +113,14 @@ if ($View -eq 'TabCycle') {
 }
 
 if (-not (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($capture,'first.png')))) { throw 'The first native frame was not verified.' }
+if ($View -eq 'Narrow') {
+    $firstImage = [Drawing.Image]::FromFile([IO.Path]::ChangeExtension($capture,'first.png'))
+    $finalImage = [Drawing.Image]::FromFile($capture)
+    try {
+        if ($firstImage.Width -ne $finalImage.Width -or $firstImage.Height -ne $finalImage.Height) { throw 'The window size changed during the narrow layout check; this capture does not verify narrow layout.' }
+        Write-Output "Verified narrow framebuffer: $($finalImage.Width) x $($finalImage.Height)"
+    } finally { $firstImage.Dispose(); $finalImage.Dispose() }
+}
 if ($View -eq 'FileSwitch') {
     $switches = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'switches.json')) -Raw | ConvertFrom-Json
     if ($switches.Count -ne 12) { throw 'File switching was not verified.' }

@@ -682,6 +682,11 @@ impl GlowWinitRunning<'_> {
             for action in viewport.actions_requested.drain(..) {
                 match action {
                     ActionRequested::Screenshot(user_data) => {
+                        // A minimized Windows surface can be 0 x 0. Screenshot
+                        // readback must wait for a drawable frame.
+                        if screen_size_in_pixels.contains(&0) {
+                            continue;
+                        }
                         let screenshot = painter.read_screen_rgba(screen_size_in_pixels);
                         egui_winit
                             .egui_input_mut()

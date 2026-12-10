@@ -2,7 +2,7 @@
 
 目标：以 Rust 实现独立 Windows Git 客户端，低内存，布局和操作习惯参照 IDEA；包含 GitHub / GitLab PR 与评审，不包含通用代码编辑器，不依赖 IntelliJ、Codex、JVM、Node 或浏览器运行时。
 
-当前为 GITFROMIDEA 0.9.2 开发预览。已实现不等于已达到 IDEA 的完整功能与体验；以下记录实际能力和仍需补齐的内容。
+当前为 GITFROMIDEA 0.9.3 开发预览。已实现不等于已达到 IDEA 的完整功能与体验；以下记录实际能力和仍需补齐的内容。
 
 ## 已实现能力
 
@@ -50,6 +50,15 @@
 - 本机全部 58 项测试及原生 Git 变基编辑器验收通过，涵盖外部文件修改后重新读取、已暂存与工作区区分、过期请求取消和原有 Git 写入保护。
 - 六个底部标签的原生切换复验通过，面板高度保持 230 px。与整套 Git 测试并行时一次截图未在测试时限内生成，该轮不计为通过；单独复验已生成截图并完成高度检查。
 - [0.9.2 发布构建](https://github.com/roolefight/git4codex/actions/runs/48494397056)再次通过测试、构建和原生变基验收。[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48495685945)检查了四个下载文件、SHA-256 及公开 Packages 0.9.2 的仓库关联；本机安装的 EXE 已与 [0.9.2 Release](https://github.com/roolefight/git4codex/releases/tag/v0.9.2) 一致。
+
+## 0.9.3 Git Log 与工具窗口标签
+
+0.9.3 Git Log 对照 [MainFrame.java](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/platform/vcs-log/impl/src/com/intellij/vcs/log/ui/frame/MainFrame.java)、同目录的 VcsLogChangesBrowser，以及 VcsLogGraphTable、GraphCommitCellRenderer、CommitDetailsPanel、OnePixelSplitter：四区结构、70/30 默认比例、1 px 分隔线、26 px 提交行高、隐藏表头和右侧引用位置。空面板保留分配尺寸，拖动不再依赖已选中提交；图标原件和出处见 third_party/jetbrains。
+
+标签绘制对照用户提供的 Islands 界面和 [IslandsTabPainter.kt](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/platform/platform-impl/src/com/intellij/openapi/application/impl/islands/IslandsTabPainter.kt)：41 px 标题栏中使用 28 px 圆角选中框，左右绘制内缩 4 px、圆角半径 6 px；深色选中颜色来自 ManyIslandsDark.theme.json。Log 显示筛选分支，关闭、添加及下拉列表操作使用原始图标，既有分支、Stash、PR 和 Shelf 仍可通过“+”打开。此轮没有实现 IDEA 的独立 Console 页面，也不代表整套界面已完全一致。
+
+- 本机完整 63 项测试通过；最后的布局调整又通过 4 项拖拽专项测试，覆盖未选中提交时的左右分栏、详情区高度、表格列宽，以及选择前后尺寸保持。新增真实 Git 仓库用例确认完整提交说明和文件状态读取不会修改索引与工作文件。
+- 原生验收检查了 1360×900 的四区日志、1080×720 的未选中提交状态，以及六个标签切换后仍保持 230 px 的面板高度；窄窗验收同时检查首尾截图尺寸，避免将途中最大化误算为通过。Git 变基编辑器协议验收通过。小测试仓库的四区日志与 Diff 同时打开时，稳定采样工作集约 155 MiB、私有内存约 98 MiB。
 
 ## 发布与资源占用
 

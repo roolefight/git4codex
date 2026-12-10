@@ -14,6 +14,8 @@ mod form_ui;
 mod highlight;
 #[path = "hosting_ui.rs"]
 mod hosting_ui;
+#[path = "log_ui.rs"]
+mod log_ui;
 #[path = "push_ui.rs"]
 mod push_ui;
 #[path = "rebase_ui.rs"]
@@ -78,6 +80,7 @@ enum Job {
     Refresh(PathBuf),
     History(PathBuf, String, usize, git::HistoryFilter),
     Files(PathBuf, String),
+    LogCommit(PathBuf, String),
     Trees(PathBuf),
     Preview(PathBuf, String, String),
     Mutate(PathBuf, String, Action),
@@ -100,6 +103,7 @@ enum Reply {
     Diff(String, String, bool, Option<String>),
     History(Vec<Commit>, bool),
     Files(String, Vec<String>),
+    LogCommit(String, git::CommitDetails),
     Trees(Vec<Worktree>),
     Preview(PushPreview),
     Changed(Snapshot, bool, Option<String>, Option<PushPreview>),
@@ -248,7 +252,12 @@ impl Worker {
                         git::history_filtered(&p, &r, skip, &filter)
                             .map(|h| Reply::History(h, skip > 0))
                     }
-                    Job::Files(p, c) => git::commit_files(&p, &c).map(|f| Reply::Files(c, f)),
+                    Job::Files(p, c) => {
+                        git::commit_files(&p, &c).map(|files| Reply::Files(c, files))
+                    }
+                    Job::LogCommit(p, c) => {
+                        git::commit_details(&p, &c).map(|details| Reply::LogCommit(c, details))
+                    }
                     Job::Trees(p) => git::worktrees(&p).map(Reply::Trees),
                     Job::Preview(p, r, b) => git::push_preview(&p, &r, &b).map(Reply::Preview),
                     Job::Mutate(p, v, a) => {
@@ -537,6 +546,7 @@ pub struct Workbench {
     log_filter: git::HistoryFilter,
     log_commit: String,
     log_files: Vec<String>,
+    log_view: log_ui::State,
     worktrees: Vec<Worktree>,
     shelves: Vec<(String, String, String)>,
     dialog: Option<String>,
@@ -666,6 +676,7 @@ impl Workbench {
             log_filter: git::HistoryFilter::default(),
             log_commit: String::new(),
             log_files: Vec::new(),
+            log_view: log_ui::State::default(),
             worktrees: Vec::new(),
             shelves: Vec::new(),
             dialog: None,
@@ -772,6 +783,7 @@ impl Workbench {
             self.patch.clear();
             self.log_commit.clear();
             self.log_files.clear();
+            self.log_view = log_ui::State::default();
             self.worktrees.clear();
             self.shelves.clear();
             self.log.clear();
@@ -1109,11 +1121,22 @@ impl Workbench {
                     self.log_commit = commit;
                     self.log_files = files;
                 }
+                Ok(Reply::LogCommit(commit, details)) => {
+                    if self.log_commit == commit {
+                        self.log_view.loading = false;
+                        self.log_view.tree = Tree::default();
+                        for (path, status) in &details.files {
+                            self.log_view.tree.insert(path, path, *status);
+                        }
+                        self.log_view.details = Some(details);
+                    }
+                }
                 Ok(Reply::Trees(items)) => self.worktrees = items,
                 Ok(Reply::Preview(preview)) => self.preview = Some(preview),
                 Ok(Reply::Text(title, text)) => self.information = Some((title, text)),
                 Ok(Reply::Done) => {}
                 Err(error) => {
+                    self.log_view.loading = false;
                     self.error = error;
                     self.message = "操作未完成，请刷新检查".into();
                 }
@@ -1133,6 +1156,8 @@ impl Workbench {
             self.force_push = false;
             self.force_expected = None;
             self.log_files.clear();
+            self.log_view.details = None;
+            self.log_view.tree = Tree::default();
             self.log_commit.clear();
             self.dialog = Some("Push Commits".into());
             if !self.remote.is_empty() && !self.target.is_empty() {
@@ -1765,7 +1790,15 @@ impl Workbench {
     }
     fn log_panel(&mut self, ctx: &egui::Context) {
         let panel = egui::TopBottomPanel::bottom("git")
-            .default_height(230.0)
+            .default_height(
+                if std::env::args().any(|arg| arg == "--smoke")
+                    && std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("LogLayout")
+                {
+                    420.0
+                } else {
+                    230.0
+                },
+            )
             .height_range(150.0..=600.0)
             .resizable(true)
             .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
@@ -1775,79 +1808,28 @@ impl Workbench {
                 if self.modal_open() {
                     ui.disable();
                 }
-                ui.horizontal(|ui| {
-                    crate::appearance::toolbar(ui);
-                    ui.spacing_mut().item_spacing.x = 0.0;
-                    ui.set_height(41.0);
-                    ui.add_space(12.0);
-                    ui.strong("Git");
-                    ui.add_space(12.0);
-                    for (i, name) in [
-                        "Log",
-                        "Branches",
-                        "Stash",
-                        "Worktrees",
-                        "Pull Requests",
-                        "Shelf",
-                    ]
-                    .iter()
-                    .enumerate()
-                    {
-                        if crate::appearance::tool_tab(
-                            ui,
-                            tr(name),
-                            self.log_tab == i,
-                            self.focused_tool == Some("git"),
-                        )
-                        .clicked()
-                        {
-                            self.log_tab = i;
-                            self.focused_tool = Some("git");
-                            if i == 5 {
-                                if let Some(root) = self.root() {
-                                    self.submit(Job::Shelves(root), tr("正在读取 Shelf…"));
-                                }
-                            }
-                            if i == 3 {
-                                if let Some(root) = self.root() {
-                                    self.submit(Job::Trees(root), tr("正在读取 Worktree…"));
-                                }
-                            }
-                        }
-                    }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui
-                            .add(
-                                egui::Button::new("−")
-                                    .frame(false)
-                                    .min_size(egui::vec2(28.0, 28.0)),
-                            )
-                            .on_hover_text(tr("Hide Tool Window"))
-                            .clicked()
-                        {
-                            self.log_visible = false;
-                        }
-                    });
-                });
+                self.log_header(ui);
                 ui.painter().hline(
                     ui.max_rect().x_range(),
                     ui.cursor().top(),
                     egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
                 );
                 crate::appearance::panel_body(ui, |ui| {
-                    egui::Frame::new().inner_margin(8).show(ui, |ui| {
-                        if self.busy && self.log_tab != 0 {
-                            ui.disable();
-                        }
-                        match self.log_tab {
-                            0 => self.log_content(ui),
-                            1 => self.branches(ui),
-                            2 => self.stashes(ui),
-                            4 => self.pulls_panel(ui),
-                            5 => self.shelf_panel(ui),
-                            _ => self.worktree_content(ui),
-                        }
-                    });
+                    egui::Frame::new()
+                        .inner_margin(if self.log_tab == 0 { 0 } else { 8 })
+                        .show(ui, |ui| {
+                            if self.busy && self.log_tab != 0 {
+                                ui.disable();
+                            }
+                            match self.log_tab {
+                                0 => self.log_content(ui),
+                                1 => self.branches(ui),
+                                2 => self.stashes(ui),
+                                4 => self.pulls_panel(ui),
+                                5 => self.shelf_panel(ui),
+                                _ => self.worktree_content(ui),
+                            }
+                        });
                 });
             });
         if std::env::args().any(|arg| arg == "--smoke")
@@ -1883,229 +1865,6 @@ impl Workbench {
                     .is_some_and(|p| panel.response.rect.contains(p))
         }) {
             self.focused_tool = Some("git");
-        }
-    }
-    fn log_content(&mut self, ui: &mut egui::Ui) {
-        ui.horizontal(|ui| {
-            crate::appearance::toolbar(ui);
-            ui.add(
-                egui::TextEdit::singleline(&mut self.log_filter.text)
-                    .hint_text(tr("Text"))
-                    .desired_width(220.0)
-                    .margin(egui::vec2(6.0, 5.0)),
-            );
-            ui.menu_button(tr("User"), |ui| {
-                ui.set_min_width(240.0);
-                form_ui::field(ui, "Author", "", &mut self.log_filter.author);
-            });
-            ui.menu_button(tr("Date"), |ui| {
-                ui.set_min_width(240.0);
-                form_ui::field(
-                    ui,
-                    "After · YYYY-MM-DD",
-                    "YYYY-MM-DD",
-                    &mut self.log_filter.after,
-                );
-                form_ui::field(
-                    ui,
-                    "Before · YYYY-MM-DD",
-                    "YYYY-MM-DD",
-                    &mut self.log_filter.before,
-                );
-            });
-            ui.menu_button(tr("Path"), |ui| {
-                ui.set_min_width(300.0);
-                form_ui::field(ui, "Path", "", &mut self.log_filter.file);
-            });
-            if ui.button(tr("Filter")).clicked() {
-                if let Some(root) = self.root() {
-                    self.submit(
-                        Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                        tr("正在筛选日志…"),
-                    );
-                }
-            }
-            if ui.button(tr("Clear")).clicked() {
-                self.log_filter = git::HistoryFilter::default();
-                if let Some(root) = self.root() {
-                    self.submit(
-                        Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                        tr("正在读取日志…"),
-                    );
-                }
-            }
-        });
-        egui::SidePanel::left("log-refs")
-            .default_width(170.0)
-            .width_range(120.0..=400.0)
-            .show_inside(ui, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                let mut chosen = None;
-                if ui
-                    .selectable_label(self.log_ref == "--all", tr("All branches"))
-                    .clicked()
-                {
-                    chosen = Some("--all".into());
-                }
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    if let Some(state) = &self.state {
-                        for branch in &state.branches {
-                            if ui
-                                .selectable_label(self.log_ref == *branch, branch)
-                                .on_hover_text(branch)
-                                .clicked()
-                            {
-                                chosen = Some(branch.clone());
-                            }
-                        }
-                    }
-                });
-                if let Some(reference) = chosen {
-                    self.log_ref = reference;
-                    if let Some(root) = self.root() {
-                        self.submit(
-                            Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
-                            tr("正在筛选日志…"),
-                        );
-                    }
-                }
-            });
-        egui::SidePanel::right("log-files")
-            .default_width(230.0)
-            .show_inside(ui, |ui| {
-                ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Truncate);
-                ui.label(
-                    RichText::new(self.log_commit.get(..8).unwrap_or(tr("Changed Files")))
-                        .color(MUTED),
-                );
-                let mut file = None;
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for path in &self.log_files {
-                        ui.horizontal(|ui| {
-                            file_icon(ui, path);
-                            if ui
-                                .selectable_label(
-                                    self.selected.as_ref().is_some_and(|(f, _, c)| {
-                                        f == path && c.as_ref() == Some(&self.log_commit)
-                                    }),
-                                    path,
-                                )
-                                .clicked()
-                            {
-                                file = Some(path.clone());
-                            }
-                        });
-                    }
-                });
-                if let Some(file) = file {
-                    self.select(file, false, Some(self.log_commit.clone()));
-                }
-            });
-        let mut selected = None;
-        egui::CentralPanel::default()
-            .frame(egui::Frame::NONE)
-            .show_inside(ui, |ui| {
-                let graph_width = self.graph.iter().map(|row| row.width).max().unwrap_or(1);
-                let table_height = (ui.available_height() - 38.0).max(60.0);
-                egui_extras::TableBuilder::new(ui)
-                    .id_salt("commit-history-table")
-                    .sense(egui::Sense::click())
-                    .cell_layout(egui::Layout::left_to_right(egui::Align::Center))
-                    .max_scroll_height(table_height)
-                    .column(egui_extras::Column::exact(
-                        (graph_width as f32 * 16.0 + 12.0).max(32.0),
-                    ))
-                    .column(egui_extras::Column::remainder().at_least(100.0).clip(true))
-                    .column(
-                        egui_extras::Column::initial(100.0)
-                            .range(60.0..=180.0)
-                            .clip(true),
-                    )
-                    .column(egui_extras::Column::exact(72.0))
-                    .column(egui_extras::Column::exact(122.0))
-                    .header(26.0, |mut header| {
-                        for title in ["", "Commit", "Author", "Hash", "Date"] {
-                            header.col(|ui| {
-                                ui.label(RichText::new(tr(title)).color(MUTED));
-                            });
-                        }
-                    })
-                    .body(|body| {
-                        body.rows(26.0, self.log.len(), |mut row| {
-                            let index = row.index();
-                            let commit = self.log[index].clone();
-                            row.set_selected(self.log_commit == commit.hash);
-                            row.col(|ui| {
-                                if let Some(graph) = self.graph.get(index) {
-                                    crate::graph::draw(ui, graph, graph_width);
-                                }
-                            });
-                            row.col(|ui| {
-                                if !commit.refs.is_empty() {
-                                    ui.add_sized(
-                                        egui::vec2((ui.available_width() * 0.35).min(160.0), 24.0),
-                                        egui::Label::new(
-                                            RichText::new(&commit.refs)
-                                                .small()
-                                                .color(Color32::from_rgb(115, 189, 121)),
-                                        )
-                                        .truncate(),
-                                    )
-                                    .on_hover_text(&commit.refs);
-                                }
-                                ui.add(egui::Label::new(&commit.subject).truncate())
-                                    .on_hover_text(&commit.subject);
-                            });
-                            row.col(|ui| {
-                                ui.add(egui::Label::new(&commit.author).truncate())
-                                    .on_hover_text(&commit.author);
-                            });
-                            row.col(|ui| {
-                                ui.label(
-                                    RichText::new(commit.hash.get(..8).unwrap_or(&commit.hash))
-                                        .monospace()
-                                        .color(MUTED),
-                                );
-                            });
-                            row.col(|ui| {
-                                ui.add(
-                                    egui::Label::new(
-                                        RichText::new(
-                                            commit.date.get(..16).unwrap_or(&commit.date),
-                                        )
-                                        .small()
-                                        .color(MUTED),
-                                    )
-                                    .truncate(),
-                                )
-                                .on_hover_text(&commit.date);
-                            });
-                            let response = row.response();
-                            if response.clicked() {
-                                selected = Some(commit.hash.clone());
-                            }
-                            response.context_menu(|ui| self.commit_menu(ui, &commit.hash));
-                        });
-                    });
-                if ui.small_button(tr("加载更多提交")).clicked() {
-                    if let Some(root) = self.root() {
-                        self.submit(
-                            Job::History(
-                                root,
-                                self.log_ref.clone(),
-                                self.log.len(),
-                                self.log_filter.clone(),
-                            ),
-                            tr("正在读取更多日志…"),
-                        );
-                    }
-                }
-            });
-        if let Some(commit) = selected {
-            if let Some(root) = self.root() {
-                self.log_files.clear();
-                self.submit(Job::Files(root, commit), tr("正在读取提交文件…"));
-            }
         }
     }
     fn branches(&mut self, ui: &mut egui::Ui) {

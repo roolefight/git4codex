@@ -2350,5 +2350,65 @@
   "Include or exclude this change": [
     "选择或取消选择此改动块",
     "Include or exclude this change"
+  ],
+  "Branch": [
+    "分支",
+    "Branch"
+  ],
+  "Branch or tag": [
+    "搜索分支",
+    "Search branches"
+  ],
+  "HEAD (Current Branch)": [
+    "HEAD（当前分支）",
+    "HEAD (Current Branch)"
+  ],
+  "Show Commit Hash": [
+    "显示提交哈希",
+    "Show Commit Hash"
+  ],
+  "Show Details": [
+    "显示提交详情",
+    "Show Details"
+  ],
+  "Clear Filters": [
+    "清除筛选",
+    "Clear Filters"
+  ],
+  "Presentation Settings": [
+    "显示设置",
+    "Presentation Settings"
+  ],
+  "Group by Directory": [
+    "按目录分组",
+    "Group by Directory"
+  ],
+  "View Options": [
+    "视图选项",
+    "View Options"
+  ],
+  "Expand All": [
+    "全部展开",
+    "Expand All"
+  ],
+  "Collapse All": [
+    "全部折叠",
+    "Collapse All"
+  ],
+  "Select a commit to view changes": [
+    "选择提交以查看改动",
+    "Select a commit to view changes"
+  ],
+  "Show in Explorer": [
+    "在资源管理器中显示",
+    "Show in Explorer"
+  ],
+  "Close Tab": ["关闭标签页", "Close Tab"],
+  "Open Tab": ["打开标签页", "Open Tab"],
+  "Show Tabs": ["显示标签列表", "Show Tabs"],
+  "Close Other Tabs": ["关闭其他标签页", "Close Other Tabs"],
+  "正在打开资源管理器…": [
+    "正在打开资源管理器…",
+    "Opening File Explorer…"
   ]
 }

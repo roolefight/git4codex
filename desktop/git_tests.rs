@@ -18,6 +18,47 @@ fn perform(root: &Path, operation: Advanced) -> Result<()> {
 }
 
 #[test]
+fn log_details_preserve_message_statuses_and_working_files() {
+    let repo = repository();
+    let root = repo.path();
+    commit(root, "原有 文件.txt", "original\n");
+    commit(root, "remove.txt", "remove\n");
+    fs::write(root.join("原有 文件.txt"), "changed\n").unwrap();
+    fs::write(root.join("new.rs"), "fn added() {}\n").unwrap();
+    fs::remove_file(root.join("remove.txt")).unwrap();
+    run(root, &["add", "-A"]).unwrap();
+    run(
+        root,
+        &[
+            "commit",
+            "-m",
+            "Update files\n\nKeep the full commit message.\n第二段说明。",
+        ],
+    )
+    .unwrap();
+    let hash = run(root, &["rev-parse", "HEAD"]).unwrap().trim().to_owned();
+    fs::write(root.join("new.rs"), "working tree stays intact\n").unwrap();
+    let before = snapshot(root).unwrap().version;
+    let details = commit_details(root, &hash).unwrap();
+    assert_eq!(details.author, "Desktop Test");
+    assert_eq!(details.email, "test@example.invalid");
+    assert!(
+        details
+            .message
+            .contains("\n\nKeep the full commit message.\n第二段说明。")
+    );
+    assert!(details.files.contains(&("new.rs".into(), 'A')));
+    assert!(details.files.contains(&("remove.txt".into(), 'D')));
+    assert!(details.files.contains(&("原有 文件.txt".into(), 'M')));
+    assert_eq!(snapshot(root).unwrap().version, before);
+    assert_eq!(
+        fs::read_to_string(root.join("new.rs")).unwrap(),
+        "working tree stays intact\n"
+    );
+    assert!(commit_details(root, "--all").is_err());
+}
+
+#[test]
 fn replay_and_revert_protect_files_absent_from_final_commit() {
     let repo = repository();
     let root = repo.path();

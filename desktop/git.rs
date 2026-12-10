@@ -493,6 +493,62 @@ pub fn history_filtered(
         .collect())
 }
 
+#[derive(Clone, Debug)]
+pub struct CommitDetails {
+    pub message: String,
+    pub author: String,
+    pub email: String,
+    pub date: String,
+    pub files: Vec<(String, char)>,
+}
+
+pub fn commit_details(root: &Path, commit: &str) -> Result<CommitDetails> {
+    oid(commit)?;
+    let metadata = run(
+        root,
+        &[
+            "show",
+            "-s",
+            "--format=%an%x00%ae%x00%aI%x00%B",
+            commit,
+            "--",
+        ],
+    )?;
+    let mut fields = metadata.splitn(4, '\0');
+    let author = fields.next().unwrap_or_default().to_owned();
+    let email = fields.next().unwrap_or_default().to_owned();
+    let date = fields.next().unwrap_or_default().to_owned();
+    let message = fields.next().unwrap_or_default().trim_end().to_owned();
+    let changes = run(
+        root,
+        &[
+            "diff-tree",
+            "-m",
+            "--first-parent",
+            "--root",
+            "--no-commit-id",
+            "--name-status",
+            "--no-renames",
+            "-r",
+            "-z",
+            commit,
+            "--",
+        ],
+    )?;
+    let names: Vec<_> = changes.split_terminator('\0').collect();
+    let files = names
+        .chunks_exact(2)
+        .map(|entry| (entry[1].to_owned(), entry[0].chars().next().unwrap_or('M')))
+        .collect();
+    Ok(CommitDetails {
+        message,
+        author,
+        email,
+        date,
+        files,
+    })
+}
+
 pub fn commit_files(root: &Path, commit: &str) -> Result<Vec<String>> {
     oid(commit)?;
     Ok(run(

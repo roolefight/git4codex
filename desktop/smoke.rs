@@ -29,6 +29,16 @@ impl Workbench {
             return;
         };
         let destination = PathBuf::from(destination);
+        if std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("LogLayout")
+            && self.started.elapsed() > Duration::from_secs(3)
+            && self.log_commit.is_empty()
+            && !self.busy
+        {
+            if let Some(commit) = self.log.first() {
+                self.focused_tool = Some("git");
+                self.select_log_commit(commit.hash.clone());
+            }
+        }
         let first = destination.with_extension("first.png");
         if !first.exists() {
             if let Some(image) = ctx.input(|input| {

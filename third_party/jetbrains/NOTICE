@@ -37,3 +37,15 @@ Additional original assets: icons/src/expui/toolwindows/commit@20x20_dark.svg,
 vcs@20x20_dark.svg and icons/src/expui/windows/maximize_dark.svg, restore_dark.svg.
 The *_selected.svg copies replace #CED0D6 with #FFFFFF, following the selected
 stroke treatment in SquareStripeButtonLook.paintIcon; their geometry is unchanged.
+
+0.9.3 Git Log layout follows MainFrame.java, VcsLogChangesBrowser.kt,
+VcsLogGraphTable.java, GraphCommitCellRenderer.kt, CommitDetailsPanel.kt and
+OnePixelSplitter.java at revision 4fcaef298f3f1336317d2e9cb8e99e3788ac58aa.
+The log_* SVG files are unmodified expui/vcs/diff, general/history, show,
+expandAll, collapseAll, refresh, search, add and nodes/tag dark assets from
+that revision. icons.json records source paths, local filenames and Git blobs.
+
+0.9.3 tool-window tabs follow IslandsTabPainter.kt, JBUI.CurrentTheme.ToolWindow
+and ManyIslandsDark.theme.json at the same revision: 41 px header, 28 px rounded
+tab surface, 4 px horizontal inset, active/inactive fill and border tokens.
+Original general/closeSmall, chevronDown and moreVertical dark SVGs are included.

@@ -230,5 +230,77 @@
   {
     "path": "icons/src/expui/windows/restore_dark.svg",
     "sha": "9216cfaf094499ed52a2faf49fcdb7de591bc86b"
+  },
+  {
+    "path": "icons/src/expui/vcs/diff_dark.svg",
+    "sha": "1d85078eb2bb52c4ce0b985dd6e1b6381bfb62ac",
+    "file": "desktop/assets/jetbrains/log_diff_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/history_dark.svg",
+    "sha": "c83b74b167bcb1731bdcf3ffc5572125460b8bdf",
+    "file": "desktop/assets/jetbrains/log_history_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/show_dark.svg",
+    "sha": "f1943369abe68a7fd3178103d39083a701c703bd",
+    "file": "desktop/assets/jetbrains/log_show_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/expandAll_dark.svg",
+    "sha": "51e066ac1051df3534b80da763860557f2b8637e",
+    "file": "desktop/assets/jetbrains/log_expandAll_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/collapseAll_dark.svg",
+    "sha": "c66426bb7f7eb2069c296ba2b072c0b80cd91174",
+    "file": "desktop/assets/jetbrains/log_collapseAll_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/refresh_dark.svg",
+    "sha": "3362992af4e89f0ffb03bcc5d54c5ee577b1c495",
+    "file": "desktop/assets/jetbrains/log_refresh_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/search_dark.svg",
+    "sha": "d5a82d9c151c97f2a2fba3be520f37d6a33ed309",
+    "file": "desktop/assets/jetbrains/log_search_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/add_dark.svg",
+    "sha": "397e9321b12c05e522f6e37d3f40853d29229fa1",
+    "file": "desktop/assets/jetbrains/log_add_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/nodes/tag_dark.svg",
+    "sha": "6187965aea15d706779a8e0b36708ddc7ea1a283",
+    "file": "desktop/assets/jetbrains/log_tag_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/closeSmall_dark.svg",
+    "sha": "237d6d45d220e17617a9e053dc2e7c0393908319",
+    "file": "desktop/assets/jetbrains/log_closeSmall_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/chevronDown_dark.svg",
+    "sha": "375ab4dd870537c28355618456a0868cd0980773",
+    "file": "desktop/assets/jetbrains/log_chevronDown_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/moreVertical_dark.svg",
+    "sha": "7f5e14b5c2bdb09ea3350a868109db30315b7a27",
+    "file": "desktop/assets/jetbrains/log_moreVertical_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
   }
 ]
