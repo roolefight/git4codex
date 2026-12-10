@@ -59,6 +59,7 @@
 
 - 本机完整 63 项测试通过；最后的布局调整又通过 4 项拖拽专项测试，覆盖未选中提交时的左右分栏、详情区高度、表格列宽，以及选择前后尺寸保持。新增真实 Git 仓库用例确认完整提交说明和文件状态读取不会修改索引与工作文件。
 - 原生验收检查了 1360×900 的四区日志、1080×720 的未选中提交状态，以及六个标签切换后仍保持 230 px 的面板高度；窄窗验收同时检查首尾截图尺寸，避免将途中最大化误算为通过。Git 变基编辑器协议验收通过。小测试仓库的四区日志与 Diff 同时打开时，稳定采样工作集约 155 MiB、私有内存约 98 MiB。
+- [0.9.3 发布构建](https://github.com/roolefight/git4codex/actions/runs/48508703638)及[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48509883007)通过。核验包括四个下载文件及 SHA-256、公开的 GITFROMIDEA.Desktop 0.9.3 和仓库关联；本机安装已与 [Release](https://github.com/roolefight/git4codex/releases/tag/v0.9.3) 中的程序一致，EXE SHA-256 为 `9fbc0713a89bb3e0802fd3089d9217e363be4b988f8a91c299ec932ecf6be4ea`。
 
 ## 发布与资源占用
 
