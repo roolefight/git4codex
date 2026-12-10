@@ -2,7 +2,7 @@
 
 以 IDEA 的 Git 工具窗口、暂存区、Diff、日志和操作流程为参照的独立 Windows 应用。Rust 原生界面，调用系统 Git；不依赖 Codex、IntelliJ、JVM、Node 或浏览器。
 
-当前为 **0.9.3 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
+当前为 **0.9.4 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
 
 [Windows 版本与下载](https://github.com/roolefight/git4codex/releases) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
 

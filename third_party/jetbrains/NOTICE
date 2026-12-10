@@ -49,3 +49,10 @@ that revision. icons.json records source paths, local filenames and Git blobs.
 and ManyIslandsDark.theme.json at the same revision: 41 px header, 28 px rounded
 tab surface, 4 px horizontal inset, active/inactive fill and border tokens.
 Original general/closeSmall, chevronDown and moreVertical dark SVGs are included.
+
+0.9.4 main-toolbar widgets reference MainToolbar.kt, ProjectToolbarWidgetAction.kt,
+ToolbarComboWidgetUiSizes.kt and JBUI.Toolbar at the same revision. Additional
+unmodified expui assets: vcs/fetch@20x20, push@20x20, update@20x20 and
+general/menu, open, hide, vcs, up and down (dark variants). Their original
+paths and blob hashes are recorded in icons.json.
+The asynchronous Diff preview/cache behavior references CacheDiffRequestProcessor.java.

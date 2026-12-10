@@ -2,7 +2,7 @@
 
 目标：以 Rust 实现独立 Windows Git 客户端，低内存，布局和操作习惯参照 IDEA；包含 GitHub / GitLab PR 与评审，不包含通用代码编辑器，不依赖 IntelliJ、Codex、JVM、Node 或浏览器运行时。
 
-当前为 GITFROMIDEA 0.9.3 开发预览。已实现不等于已达到 IDEA 的完整功能与体验；以下记录实际能力和仍需补齐的内容。
+当前为 GITFROMIDEA 0.9.4 开发预览。已实现不等于已达到 IDEA 的完整功能与体验；以下记录实际能力和仍需补齐的内容。
 
 ## 已实现能力
 
@@ -72,6 +72,14 @@
 - Releases 采用便携 ZIP；Packages 采用包含相同原生程序的 NuGet 包，附许可证和 SHA-256。
 - 发布工作流已切换 Rust。0.8.0 在 GitHub Windows 环境因 Worktree 路径写法差异未通过测试，因此没有发布下载包。0.8.1 修复目录身份比较，并验证主目录、当前目录、锁定目录和忽略文件保护；已推送标签不重写。发布状态以 GitHub Actions 和 Releases 为准。
 - [0.9.0 开发预览](https://github.com/roolefight/git4codex/releases/tag/v0.9.0)已发布。[GITFROMIDEA.Desktop](https://github.com/users/roolefight/packages/nuget/package/GITFROMIDEA.Desktop) 0.9.0 为公开包，已关联 `roolefight/git4codex`；[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48218255688)验证了四个下载文件、SHA-256、版本和仓库关联。本机安装已对齐线上 EXE。旧版 `GitWorkbench.Desktop` 0.8.1 继续保留。
+
+## 0.9.4 文件切换与顶部工具栏
+
+- 对照 CacheDiffRequestProcessor 的异步加载、立即显示缓存及取消旧请求：增加仓库批量预览，高亮使用独立线程。批量原始预览最多 8 MiB，最近完整 Diff 最多 10 份且合计最多 8 MiB。预览不能直接用于写操作，仍由逐文件 Git 结果解除行操作限制。
+- 批量路径由 Git 的 NUL 分隔 raw 记录识别，不从引号或空格切割路径。中文、空格、二进制、删除文件和暂存／工作区分离已与逐文件 Git 输出对照。
+- 顶部参考 MainToolbar、ProjectToolbarWidgetAction、ToolbarComboWidgetUiSizes 和 JBUI.Toolbar：原始 SVG、项目／分支下拉、30 px 按钮和 20 px 主工具栏图标；Commit／Diff 使用 16 px 图标。Diff 空白及加载状态保留导航栏。
+- 同一实际仓库 24 个文件，后台内容可用中位耗时约 400 ms → 0.34 ms（批量预览已就绪）；此数据不包含原生窗口绘制，Git 校验仍在后台执行。可通过发布说明中的只读基准命令复测。
+- 仓库打开时即开始准备预览，显示不再排在旧 Git 进程启动之后。最终原生窗口 12 次切换（含首次查看）：中位 31 ms，最大 87 ms，应用进程峰值工作集 159 MiB。64 项回归、后续 8 项 Diff 定向回归、1080×720 窄窗口及原生 Git 编辑器检查通过。
 
 ## 完整目标尚需完成
 

@@ -114,7 +114,7 @@ struct Worker {
     receive: mpsc::Receiver<(u64, git::Result<Reply>)>,
 }
 impl Worker {
-    fn new(context: egui::Context) -> Self {
+    fn new(context: egui::Context, previews: Arc<git::diff_preview::Previews>) -> Self {
         let (send, requests) = mpsc::channel();
         let (results, receive) = mpsc::channel();
         std::thread::spawn(move || {
@@ -245,8 +245,10 @@ impl Worker {
                     Job::Pick => rfd::FileDialog::new()
                         .set_title(tr("打开 Git 仓库 / Worktree"))
                         .pick_folder()
-                        .map_or(Ok(Reply::Done), |p| git::open(&p).map(Reply::State)),
-                    Job::Open(p) => git::open(&p).map(Reply::State),
+                        .map_or(Ok(Reply::Done), |p| {
+                            git::open_with_previews(&p, &previews).map(Reply::State)
+                        }),
+                    Job::Open(p) => git::open_with_previews(&p, &previews).map(Reply::State),
                     Job::Refresh(p) => git::snapshot(&p).map(Reply::State),
                     Job::History(p, r, skip, filter) => {
                         git::history_filtered(&p, &r, skip, &filter)
@@ -620,6 +622,7 @@ impl Workbench {
             .find(|s| !s.starts_with('-'))
             .map(PathBuf::from)
             .or_else(|| preferences.current.clone());
+        let diff_loader = diff_loader::Loader::new(cc.egui_ctx.clone());
         let mut app = Self {
             diff_window: false,
             push_rejected: None,
@@ -632,8 +635,8 @@ impl Workbench {
             rebase_plan: None,
             hosting: HostingUi::default(),
             preferences,
-            worker: Worker::new(cc.egui_ctx.clone()),
-            diff_loader: diff_loader::Loader::new(cc.egui_ctx.clone()),
+            worker: Worker::new(cc.egui_ctx.clone(), diff_loader.previews.clone()),
+            diff_loader,
             followups: VecDeque::new(),
             save_preferences: false,
             window_focused: true,
@@ -765,6 +768,9 @@ impl Workbench {
         for (group, paths) in self.picked.iter_mut().enumerate() {
             let current: BTreeSet<_> = self.trees[group].paths().into_iter().collect();
             paths.paths.retain(|path| current.contains(path));
+        }
+        if !changed_project || !self.diff_loader.previews.is_for(&state.root) {
+            self.diff_loader.previews.warm(&state);
         }
         self.state = Some(state);
         self.followups.clear();
@@ -911,7 +917,7 @@ impl Workbench {
                 self.diff_cache
                     .retain(|entry| entry.root != root || entry.selection != selection);
                 if bytes <= 8 * 1024 * 1024 {
-                    while self.diff_cache.len() >= 3
+                    while self.diff_cache.len() >= 10
                         || self
                             .diff_cache
                             .iter()
@@ -985,9 +991,23 @@ impl Workbench {
                 continue;
             }
             match reply {
+                Ok(diff_loader::Loaded::Preview(patch, rows)) => {
+                    // A recently viewed, verified diff can be newer than the
+                    // repository-wide preview prepared at the last refresh.
+                    if !self.diff_loading || !self.patch.is_empty() {
+                        continue;
+                    }
+                    if self.patch != patch {
+                        self.highlighted = Arc::default();
+                    }
+                    self.patch = patch;
+                    self.rows = rows;
+                    self.update_unified_indices();
+                }
                 Ok(diff_loader::Loaded::Text(patch, rows)) => {
                     self.diff_loading = false;
                     if self.patch != patch {
+                        self.diff_selected.clear();
                         self.highlighted = Arc::default();
                     }
                     self.patch = patch;
@@ -1172,115 +1192,199 @@ impl Workbench {
     }
     fn toolbar(&mut self, ctx: &egui::Context) {
         egui::TopBottomPanel::top("toolbar")
-            .exact_height(48.0)
+            .exact_height(40.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(5, 0)),
+            )
             .show(ctx, |ui| {
                 crate::appearance::toolbar(ui);
+                ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
                 ui.horizontal_centered(|ui| {
                     ui.add_enabled_ui(!self.busy && !self.modal_open(), |ui| {
                         self.git_menu(ui);
+                        ui.add_space(6.0);
+                        let project = self
+                            .root()
+                            .and_then(|path| {
+                                path.file_name()
+                                    .map(|name| name.to_string_lossy().into_owned())
+                            })
+                            .unwrap_or(tr("打开项目").into());
                         ui.allocate_ui_with_layout(
-                            egui::vec2(220.0, 28.0),
+                            egui::vec2(220.0, 30.0),
                             egui::Layout::left_to_right(egui::Align::Center),
                             |ui| {
                                 ui.set_max_width(220.0);
-                                egui::ComboBox::from_id_salt("project")
-                                    .width(200.0)
-                                    .wrap_mode(egui::TextWrapMode::Truncate)
-                                    .selected_text(
-                                        self.root()
-                                            .and_then(|p| {
-                                                p.file_name()
-                                                    .map(|s| s.to_string_lossy().into_owned())
-                                            })
-                                            .unwrap_or(tr("打开项目").into()),
-                                    )
-                                    .show_ui(ui, |ui| {
-                                        for path in self.preferences.projects.clone() {
-                                            if ui
-                                                .selectable_label(
-                                                    self.root().as_ref() == Some(&path),
-                                                    path.to_string_lossy(),
-                                                )
-                                                .clicked()
-                                            {
-                                                self.submit(Job::Open(path), tr("正在切换项目…"));
-                                            }
+                                egui::containers::menu::MenuButton::from_button(
+                                    crate::appearance::toolbar_dropdown(&project, None),
+                                )
+                                .ui(ui, |ui| {
+                                    ui.set_min_width(300.0);
+                                    if ui
+                                        .add(egui::Button::image_and_text(
+                                            egui::Image::new(egui::include_image!(
+                                                "assets/jetbrains/open_dark.svg"
+                                            ))
+                                            .fit_to_exact_size(egui::vec2(16.0, 16.0)),
+                                            tr("打开…"),
+                                        ))
+                                        .clicked()
+                                    {
+                                        self.submit(Job::Pick, tr("请选择仓库目录"));
+                                        ui.close();
+                                    }
+                                    for title in ["Clone", "Init"] {
+                                        if ui.button(tr(title)).clicked() {
+                                            self.form(title, "");
+                                            ui.close();
                                         }
-                                    });
-                            },
-                        );
-                        if ui
-                            .button(tr("打开…"))
-                            .on_hover_text(tr("Ctrl+O · 打开仓库或 Worktree"))
-                            .clicked()
-                        {
-                            self.submit(Job::Pick, tr("请选择仓库目录"));
-                        }
-                        if let Some(state) = &self.state {
-                            let current = state.branch.clone();
-                            let branches = state.local_branches.clone();
-                            ui.menu_button(
-                                RichText::new(&current).color(Color32::from_rgb(223, 225, 229)),
-                                |ui| {
-                                    ui.set_min_width(260.0);
-                                    ui.strong(tr("Local Branches"));
+                                    }
+                                    ui.separator();
                                     egui::ScrollArea::vertical()
-                                        .max_height(320.0)
+                                        .max_height(360.0)
                                         .show(ui, |ui| {
-                                            for branch in branches {
+                                            for path in self.preferences.projects.clone() {
+                                                let name = path
+                                                    .file_name()
+                                                    .map(|name| name.to_string_lossy())
+                                                    .unwrap_or_default();
                                                 if ui
-                                                    .selectable_label(branch == current, &branch)
+                                                    .selectable_label(
+                                                        self.root().as_ref() == Some(&path),
+                                                        name,
+                                                    )
+                                                    .on_hover_text(path.to_string_lossy())
                                                     .clicked()
                                                 {
-                                                    if branch != current {
-                                                        self.confirmation = Some((
-                                                            tf(
-                                                                "切换到分支 {branch}？",
-                                                                &[(
-                                                                    "branch",
-                                                                    format!("{}", branch),
-                                                                )],
-                                                            ),
-                                                            Action::Branch {
-                                                                name: branch,
-                                                                create: false,
-                                                            },
-                                                        ));
-                                                    }
+                                                    self.submit(
+                                                        Job::Open(path),
+                                                        tr("正在切换项目…"),
+                                                    );
                                                     ui.close();
                                                 }
                                             }
                                         });
-                                    ui.separator();
-                                    if ui.button(tr("New Branch…")).clicked() {
-                                        self.field.clear();
-                                        self.dialog = Some("New Branch".into());
-                                        ui.close();
-                                    }
+                                })
+                                .0
+                                .on_hover_text(tr("Ctrl+O · 打开仓库或 Worktree"));
+                            },
+                        );
+                        if let Some(state) = &self.state {
+                            let current = state.branch.clone();
+                            let branches = state.local_branches.clone();
+                            ui.allocate_ui_with_layout(
+                                egui::vec2((ui.available_width() - 170.0).clamp(80.0, 300.0), 30.0),
+                                egui::Layout::left_to_right(egui::Align::Center),
+                                |ui| {
+                                    ui.set_max_width(ui.available_width());
+                                    egui::containers::menu::MenuButton::from_button(
+                                        crate::appearance::toolbar_dropdown(
+                                            &current,
+                                            Some(egui::include_image!(
+                                                "assets/jetbrains/vcs_dark.svg"
+                                            )),
+                                        ),
+                                    )
+                                    .ui(ui, |ui| {
+                                        ui.set_min_width(260.0);
+                                        ui.strong(tr("Local Branches"));
+                                        egui::ScrollArea::vertical().max_height(320.0).show(
+                                            ui,
+                                            |ui| {
+                                                for branch in branches {
+                                                    if ui
+                                                        .selectable_label(
+                                                            branch == current,
+                                                            &branch,
+                                                        )
+                                                        .clicked()
+                                                    {
+                                                        if branch != current {
+                                                            self.confirmation = Some((
+                                                                tf(
+                                                                    "切换到分支 {branch}？",
+                                                                    &[("branch", branch.clone())],
+                                                                ),
+                                                                Action::Branch {
+                                                                    name: branch,
+                                                                    create: false,
+                                                                },
+                                                            ));
+                                                        }
+                                                        ui.close();
+                                                    }
+                                                }
+                                            },
+                                        );
+                                        ui.separator();
+                                        if ui.button(tr("New Branch…")).clicked() {
+                                            self.field.clear();
+                                            self.dialog = Some("New Branch".into());
+                                            ui.close();
+                                        }
+                                    });
                                 },
                             );
                         }
                         ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                            if ui
-                                .button(tr("↑ Push"))
-                                .on_hover_text("Ctrl+Shift+K")
-                                .clicked()
-                            {
-                                self.request_push();
-                            }
-                            if ui.button(tr("↓ Pull")).clicked() {
-                                self.confirmation =
-                                    Some((tr("从上游拉取并快进当前分支？").into(), Action::Pull));
-                            }
-                            if ui.button(tr("↻ Fetch")).clicked() {
-                                if let Some(s) = &self.state {
-                                    self.remote = s.remotes.first().cloned().unwrap_or_default();
-                                    self.dialog = Some("Fetch".into());
+                            ui.add_enabled_ui(self.state.is_some(), |ui| {
+                                if ui
+                                    .add(crate::appearance::toolbar_icon(
+                                        egui::include_image!("assets/jetbrains/push_20_dark.svg"),
+                                        tr("Push"),
+                                        true,
+                                    ))
+                                    .on_hover_text(format!("{} · Ctrl+Shift+K", tr("Push")))
+                                    .clicked()
+                                {
+                                    self.request_push();
                                 }
-                            }
-                            if ui.button(tr("刷新")).on_hover_text("F5").clicked() {
-                                self.refresh();
-                            }
+                                if ui
+                                    .add(crate::appearance::toolbar_icon(
+                                        egui::include_image!("assets/jetbrains/update_20_dark.svg"),
+                                        tr("↓ Pull"),
+                                        true,
+                                    ))
+                                    .on_hover_text(tr("↓ Pull"))
+                                    .clicked()
+                                {
+                                    self.confirmation = Some((
+                                        tr("从上游拉取并快进当前分支？").into(),
+                                        Action::Pull,
+                                    ));
+                                }
+                                if ui
+                                    .add(crate::appearance::toolbar_icon(
+                                        egui::include_image!("assets/jetbrains/fetch_20_dark.svg"),
+                                        tr("Fetch"),
+                                        true,
+                                    ))
+                                    .on_hover_text(tr("Fetch"))
+                                    .clicked()
+                                {
+                                    if let Some(state) = &self.state {
+                                        self.remote =
+                                            state.remotes.first().cloned().unwrap_or_default();
+                                        self.dialog = Some("Fetch".into());
+                                    }
+                                }
+                                ui.separator();
+                                if ui
+                                    .add(crate::appearance::toolbar_icon(
+                                        egui::include_image!(
+                                            "assets/jetbrains/log_refresh_dark.svg"
+                                        ),
+                                        tr("Refresh"),
+                                        true,
+                                    ))
+                                    .on_hover_text(format!("{} · F5", tr("Refresh")))
+                                    .clicked()
+                                {
+                                    self.refresh();
+                                }
+                            });
                         });
                     });
                 });
@@ -1508,7 +1612,8 @@ impl Workbench {
                     ui.add_space(12.0);
                     ui.strong(tr("Commit"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if ui.add_sized([28.0, 28.0], egui::Button::new("−"))
+                        ui.add_space(6.0);
+                        if ui.add(crate::appearance::toolbar_icon(egui::include_image!("assets/jetbrains/hide_dark.svg"), tr("Hide Tool Window"), false))
                             .on_hover_text(tr("Hide Tool Window")).clicked() {
                             self.commit_visible = false;
                         }

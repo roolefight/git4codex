@@ -57,7 +57,12 @@ impl Workbench {
         self.dialog = Some(format!("Git: {title}"));
     }
     pub(super) fn git_menu(&mut self, ui: &mut egui::Ui) {
-        ui.menu_button("Git", |ui| {
+        egui::containers::menu::MenuButton::from_button(crate::appearance::toolbar_icon(
+            egui::include_image!("assets/jetbrains/menu_dark.svg"),
+            "Git",
+            true,
+        ))
+        .ui(ui, |ui| {
             for title in ["Clone", "Init"] {
                 if ui.button(tr(title)).clicked() {
                     self.form(title, "");
@@ -128,7 +133,9 @@ impl Workbench {
                     }
                 }
             });
-        });
+        })
+        .0
+        .on_hover_text("Git");
     }
     pub(super) fn branch_menu(&mut self, ui: &mut egui::Ui, branch: &str, local: bool) {
         for (label, operation) in [

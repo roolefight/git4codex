@@ -4,6 +4,7 @@ use super::*;
 struct Switches {
     step: usize,
     waiting: bool,
+    requested: Option<Instant>,
     samples: Vec<serde_json::Value>,
 }
 
@@ -82,6 +83,13 @@ impl Workbench {
         if files.len() < 3 {
             return;
         }
+        if probe.waiting && !self.rows.is_empty() {
+            let sample = probe.samples.last_mut().unwrap();
+            if sample["display_ms"].is_null() {
+                sample["display_ms"] =
+                    (probe.requested.unwrap().elapsed().as_secs_f64() * 1000.0).into();
+            }
+        }
         if probe.waiting && !self.diff_loading {
             let expected = &files[(probe.step - 1) % files.len()];
             assert!(
@@ -90,8 +98,9 @@ impl Workbench {
                     .is_some_and(|selected| selected.0 == expected.0 && selected.1 == expected.1)
             );
             assert!(!self.rows.is_empty(), "Selected file did not render");
-            probe.samples.last_mut().unwrap()["verified_ms"] = self
-                .diff_requested
+            probe.samples.last_mut().unwrap()["verified_ms"] = probe
+                .requested
+                .unwrap()
                 .elapsed()
                 .as_secs_f64()
                 .mul_add(1000.0, 0.0)
@@ -106,6 +115,7 @@ impl Workbench {
             }
             let file = &files[probe.step % files.len()];
             let started = Instant::now();
+            probe.requested = Some(started);
             self.select(
                 files[(probe.step + 1) % files.len()].0.clone(),
                 files[(probe.step + 1) % files.len()].1,
@@ -117,7 +127,13 @@ impl Workbench {
                     .as_ref()
                     .is_some_and(|selection| selection.0 == file.0)
             );
-            probe.samples.push(serde_json::json!({ "file":file.0, "selection_ms":started.elapsed().as_secs_f64()*1000.0, "cached_text":!self.rows.is_empty(), "verified_ms":null }));
+            let prepared = self.root().is_some_and(|root| {
+                self.diff_loader
+                    .previews
+                    .get(&root, &file.0, file.1)
+                    .is_some()
+            });
+            probe.samples.push(serde_json::json!({ "file":file.0, "staged":file.1, "prepared_preview":prepared, "selection_ms":started.elapsed().as_secs_f64()*1000.0, "cached_text":!self.rows.is_empty(), "display_ms":null, "verified_ms":null }));
             probe.step += 1;
             probe.waiting = true;
         }

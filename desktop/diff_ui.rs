@@ -80,9 +80,6 @@ impl Workbench {
                 ui.add(egui::Spinner::new().size(14.0))
                     .on_hover_text(tr("正在更新文件差异…"));
             }
-            if self.focused_diff && ui.button(tr("← Back · Esc")).clicked() {
-                self.focused_diff = false;
-            }
             ui.allocate_ui_with_layout(
                 egui::vec2((ui.available_width() - 280.0).max(30.0), 28.0),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -123,45 +120,23 @@ impl Workbench {
                 {
                     self.focused_diff = !self.focused_diff;
                 }
-                egui::ComboBox::from_id_salt("diff-view-mode")
-                    .selected_text(tr(if self.unified {
-                        "Unified"
-                    } else {
-                        "Side-by-side"
-                    }))
-                    .show_ui(ui, |ui| {
-                        ui.selectable_value(&mut self.unified, false, tr("Side-by-side"));
-                        ui.selectable_value(&mut self.unified, true, tr("Unified"));
-                    });
+                egui::containers::menu::MenuButton::from_button(
+                    crate::appearance::toolbar_dropdown(
+                        tr(if self.unified {
+                            "Unified"
+                        } else {
+                            "Side-by-side"
+                        }),
+                        None,
+                    ),
+                )
+                .ui(ui, |ui| {
+                    ui.selectable_value(&mut self.unified, false, tr("Side-by-side"));
+                    ui.selectable_value(&mut self.unified, true, tr("Unified"));
+                });
             });
         });
         ui.separator();
-        if (self.diff_loading || self.busy) && self.rows.is_empty() {
-            ui.vertical_centered(|ui| {
-                ui.add_space(40.0);
-                ui.spinner();
-                ui.label(tr(if self.diff_loading {
-                    "正在读取差异…"
-                } else {
-                    &self.message
-                }));
-            });
-            return;
-        }
-        if self.conflict.is_some() {
-            self.conflict_panel(ui);
-            return;
-        }
-        if self.rows.is_empty() {
-            ui.centered_and_justified(|ui| {
-                ui.label(if self.patch.is_empty() {
-                    tr("在 Commit 文件树或 Git Log 中选择文件查看差异")
-                } else {
-                    &self.patch
-                });
-            });
-            return;
-        }
         let staged = self.selected.as_ref().is_some_and(|(_, s, _)| *s);
         let historical = self.selected.as_ref().is_some_and(|(_, _, c)| c.is_some());
         let mut stage_selection = false;
@@ -180,13 +155,29 @@ impl Workbench {
         };
         ui.horizontal(|ui| {
             crate::appearance::toolbar(ui);
+            ui.set_height(32.0);
+            ui.add_space(8.0);
             let previous = ui
-                .button("↑")
+                .add_enabled(
+                    !hunks.is_empty(),
+                    crate::appearance::toolbar_icon(
+                        egui::include_image!("assets/jetbrains/up_dark.svg"),
+                        tr("Previous Difference · Shift+F7"),
+                        false,
+                    ),
+                )
                 .on_hover_text(tr("Previous Difference · Shift+F7"))
                 .clicked()
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F7));
             let next = ui
-                .button("↓")
+                .add_enabled(
+                    !hunks.is_empty(),
+                    crate::appearance::toolbar_icon(
+                        egui::include_image!("assets/jetbrains/down_dark.svg"),
+                        tr("Next Difference · F7"),
+                        false,
+                    ),
+                )
                 .on_hover_text(tr("Next Difference · F7"))
                 .clicked()
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F7));
@@ -222,6 +213,32 @@ impl Workbench {
                 }
             }
         });
+        if (self.diff_loading || self.busy) && self.rows.is_empty() {
+            ui.vertical_centered(|ui| {
+                ui.add_space(40.0);
+                ui.spinner();
+                ui.label(tr(if self.diff_loading {
+                    "正在读取差异…"
+                } else {
+                    &self.message
+                }));
+            });
+            return;
+        }
+        if self.conflict.is_some() {
+            self.conflict_panel(ui);
+            return;
+        }
+        if self.rows.is_empty() {
+            ui.centered_and_justified(|ui| {
+                ui.label(if self.patch.is_empty() {
+                    tr("在 Commit 文件树或 Git Log 中选择文件查看差异")
+                } else {
+                    &self.patch
+                });
+            });
+            return;
+        }
         if stage_selection {
             self.stage_diff_rows(self.diff_selected.clone(), staged);
             return;

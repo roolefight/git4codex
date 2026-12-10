@@ -302,5 +302,59 @@
     "sha": "7f5e14b5c2bdb09ea3350a868109db30315b7a27",
     "file": "desktop/assets/jetbrains/log_moreVertical_dark.svg",
     "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/vcs/fetch@20x20_dark.svg",
+    "sha": "2149e5b370582ff32b1580e46b147dcd31ea4fe8",
+    "file": "desktop/assets/jetbrains/fetch_20_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/vcs/push@20x20_dark.svg",
+    "sha": "8563b3f6f1a00aa04ffb54f594c105e9f76c63b1",
+    "file": "desktop/assets/jetbrains/push_20_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/vcs/update@20x20_dark.svg",
+    "sha": "fbb9f0091dbec0bc66d53d636363955537b93654",
+    "file": "desktop/assets/jetbrains/update_20_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/menu_dark.svg",
+    "sha": "1d3da66cc5babc33782d59d743de4a6e8786a385",
+    "file": "desktop/assets/jetbrains/menu_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/open_dark.svg",
+    "sha": "a01a89b62b07b55e62fabe2a4dddf63eba7c7bb3",
+    "file": "desktop/assets/jetbrains/open_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/hide_dark.svg",
+    "sha": "1d8f73c96793a9c202f0da1a9befa85e714eab08",
+    "file": "desktop/assets/jetbrains/hide_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/vcs_dark.svg",
+    "sha": "d906e8dffd7221a98a23b046f1f41624b8949661",
+    "file": "desktop/assets/jetbrains/vcs_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/up_dark.svg",
+    "sha": "db56b61bf28df3fd782365b98ba1a066bb8d2993",
+    "file": "desktop/assets/jetbrains/up_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
+  },
+  {
+    "path": "icons/src/expui/general/down_dark.svg",
+    "sha": "4647fc570aa8707c76a9037b073c1a95bd95df77",
+    "file": "desktop/assets/jetbrains/down_dark.svg",
+    "revision": "4fcaef298f3f1336317d2e9cb8e99e3788ac58aa"
   }
 ]

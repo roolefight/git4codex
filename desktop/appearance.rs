@@ -163,6 +163,44 @@ pub fn toolbar(ui: &mut egui::Ui) {
     style.visuals.widgets.open.weak_bg_fill = Color32::from_white_alpha(0x26);
 }
 
+// JBUI.Toolbar: 30 px main-toolbar buttons, 20 px icons, 12 px background arc.
+// Tool-window and Diff actions use the original 16 px assets in 28 px buttons.
+pub fn toolbar_icon<'a>(image: egui::ImageSource<'a>, label: &str, main: bool) -> egui::Button<'a> {
+    let icon_size = if main { 20.0 } else { 16.0 };
+    let button_size = if main { 30.0 } else { 28.0 };
+    egui::Button::image(
+        egui::Image::new(image)
+            .alt_text(label)
+            .fit_to_exact_size(egui::vec2(icon_size, icon_size)),
+    )
+    .min_size(egui::vec2(button_size, button_size))
+    .corner_radius(6)
+}
+
+pub fn toolbar_dropdown<'a>(
+    label: &'a str,
+    icon: Option<egui::ImageSource<'a>>,
+) -> egui::Button<'a> {
+    let button = if let Some(icon) = icon {
+        egui::Button::image_and_text(
+            egui::Image::new(icon).fit_to_exact_size(egui::vec2(16.0, 16.0)),
+            label,
+        )
+    } else {
+        egui::Button::new(label)
+    };
+    button
+        .right_text(
+            egui::Image::new(egui::include_image!(
+                "assets/jetbrains/log_chevronDown_dark.svg"
+            ))
+            .fit_to_exact_size(egui::vec2(16.0, 16.0)),
+        )
+        .min_size(egui::vec2(0.0, 30.0))
+        .corner_radius(6)
+        .wrap_mode(egui::TextWrapMode::Truncate)
+}
+
 // JBUI.Toolbar: 40 px stripe button, 5 px icon padding, 20 px icon,
 // 12 px background arc (6 px radius). Visibility and focus are distinct.
 pub fn stripe_button(

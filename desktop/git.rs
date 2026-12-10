@@ -17,6 +17,8 @@ pub mod conflict;
 #[path = "operations.rs"]
 mod operations;
 pub use operations::{Advanced, ResetMode, advanced, compare, setup};
+#[path = "diff_preview.rs"]
+pub mod diff_preview;
 #[path = "file_history.rs"]
 mod file_history;
 #[path = "partial.rs"]
@@ -211,6 +213,14 @@ pub struct Snapshot {
 
 pub fn open(directory: &Path) -> Result<Snapshot> {
     let root = run(directory, &["rev-parse", "--show-toplevel"])?;
+    snapshot(Path::new(root.trim()))
+}
+
+pub fn open_with_previews(directory: &Path, previews: &diff_preview::Previews) -> Result<Snapshot> {
+    let root = run(directory, &["rev-parse", "--show-toplevel"])?;
+    // Prepare file previews while status, references and safety fingerprints
+    // load, so the first visible file selection does not pay another Git launch.
+    previews.warm_all(Path::new(root.trim()));
     snapshot(Path::new(root.trim()))
 }
 
