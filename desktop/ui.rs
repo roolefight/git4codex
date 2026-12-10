@@ -2,6 +2,8 @@
 use crate::git::{self, Action, Advanced, Commit, PushPreview, ResetMode, Snapshot, Worktree};
 #[path = "actions_ui.rs"]
 mod actions_ui;
+#[path = "diff_loader.rs"]
+mod diff_loader;
 #[path = "diff_ui.rs"]
 mod diff_ui;
 #[path = "file_history_ui.rs"]
@@ -16,6 +18,8 @@ mod hosting_ui;
 mod push_ui;
 #[path = "rebase_ui.rs"]
 mod rebase_ui;
+#[path = "smoke.rs"]
+mod smoke;
 #[path = "welcome_ui.rs"]
 mod welcome_ui;
 use crate::hosting::{Account, Api, HostingAction, Provider, Pull, PullDetail};
@@ -57,7 +61,6 @@ pub(crate) struct Preferences {
     review_submissions: BTreeSet<String>,
 }
 enum Job {
-    Highlight(u64, String, String),
     FileView(PathBuf, String, Option<String>),
     Shelves(PathBuf),
     RebasePlan(PathBuf, String),
@@ -73,7 +76,6 @@ enum Job {
     Open(PathBuf),
     Pick,
     Refresh(PathBuf),
-    Diff(PathBuf, String, bool, Option<String>),
     History(PathBuf, String, usize, git::HistoryFilter),
     Files(PathBuf, String),
     Trees(PathBuf),
@@ -82,11 +84,6 @@ enum Job {
     Reveal(PathBuf, String),
 }
 enum Reply {
-    Highlighted(
-        u64,
-        Vec<DiffRow>,
-        Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>,
-    ),
     FileHistory(String, Vec<git::FileRevision>),
     Annotation(String, Vec<git::Annotation>),
     Conflict(git::ConflictVersions),
@@ -109,30 +106,16 @@ enum Reply {
     Done,
 }
 struct Worker {
-    send: mpsc::Sender<Job>,
-    receive: mpsc::Receiver<git::Result<Reply>>,
+    send: mpsc::Sender<(Job, u64)>,
+    receive: mpsc::Receiver<(u64, git::Result<Reply>)>,
 }
 impl Worker {
     fn new(context: egui::Context) -> Self {
         let (send, requests) = mpsc::channel();
         let (results, receive) = mpsc::channel();
         std::thread::spawn(move || {
-            let mut syntaxes = None;
-            let theme = idea_theme();
-            for job in requests {
+            for (job, generation) in requests {
                 let result = match job {
-                    Job::Highlight(generation, file, patch) => {
-                        let syntax = syntaxes.get_or_insert_with(|| {
-                            syntect::dumps::from_uncompressed_data(include_bytes!(concat!(
-                                env!("OUT_DIR"),
-                                "/syntaxes.pack"
-                            )))
-                            .expect("Bundled syntax definitions")
-                        });
-                        let rows = diff_rows(&patch);
-                        let highlighted = highlight::lines(&file, &rows, syntax, &theme);
-                        Ok(Reply::Highlighted(generation, rows, highlighted))
-                    }
                     Job::FileView(root, kind, file) => (|| {
                         let file = match file {
                             Some(file) => file,
@@ -261,9 +244,6 @@ impl Worker {
                         .map_or(Ok(Reply::Done), |p| git::open(&p).map(Reply::State)),
                     Job::Open(p) => git::open(&p).map(Reply::State),
                     Job::Refresh(p) => git::snapshot(&p).map(Reply::State),
-                    Job::Diff(p, f, s, c) => {
-                        git::diff(&p, &f, s, c.as_deref()).map(|patch| Reply::Diff(f, patch, s, c))
-                    }
                     Job::History(p, r, skip, filter) => {
                         git::history_filtered(&p, &r, skip, &filter)
                             .map(|h| Reply::History(h, skip > 0))
@@ -294,7 +274,7 @@ impl Worker {
                     }
                     Job::Reveal(p, f) => git::reveal(&p, &f).map(|_| Reply::Done),
                 };
-                if results.send(result).is_err() {
+                if results.send((generation, result)).is_err() {
                     break;
                 }
                 context.request_repaint();
@@ -515,9 +495,11 @@ pub struct Workbench {
     preferences: Preferences,
     save_preferences: bool,
     worker: Worker,
+    diff_loader: diff_loader::Loader,
     followups: VecDeque<(Job, &'static str)>,
     window_focused: bool,
     window_checked: bool,
+    startup_maximized: bool,
     last_refresh: Instant,
     state: Option<Snapshot>,
     busy: bool,
@@ -537,11 +519,13 @@ pub struct Workbench {
     picked: [FileSelection; 4],
     selected: Option<(String, bool, Option<String>)>,
     patch: String,
-    rows: Vec<DiffRow>,
+    rows: Arc<Vec<DiffRow>>,
     diff_selected: BTreeSet<usize>,
     diff_loading: bool,
     diff_generation: u64,
-    highlighted: Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>,
+    diff_requested: Instant,
+    diff_cache: VecDeque<diff_loader::Cached>,
+    highlighted: Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>,
     unified: bool,
     unified_indices: Vec<(usize, bool)>,
     difference: usize,
@@ -577,7 +561,7 @@ impl Workbench {
             || self.hosting.confirmation.is_some()
     }
 
-    pub fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub fn new(cc: &eframe::CreationContext<'_>, startup_maximized: bool) -> Self {
         crate::appearance::prepare_renderer(cc);
         crate::appearance::install(&cc.egui_ctx);
         egui_extras::install_image_loaders(&cc.egui_ctx);
@@ -639,10 +623,12 @@ impl Workbench {
             hosting: HostingUi::default(),
             preferences,
             worker: Worker::new(cc.egui_ctx.clone()),
+            diff_loader: diff_loader::Loader::new(cc.egui_ctx.clone()),
             followups: VecDeque::new(),
             save_preferences: false,
             window_focused: true,
             window_checked: false,
+            startup_maximized,
             last_refresh: Instant::now(),
             state: None,
             busy: false,
@@ -662,11 +648,13 @@ impl Workbench {
             picked: Default::default(),
             selected: None,
             patch: String::new(),
-            rows: Vec::new(),
+            rows: Arc::default(),
             diff_selected: BTreeSet::new(),
             diff_loading: false,
             diff_generation: 0,
-            highlighted: Vec::new(),
+            diff_requested: Instant::now(),
+            diff_cache: VecDeque::new(),
+            highlighted: Arc::default(),
             unified: false,
             unified_indices: Vec::new(),
             difference: 0,
@@ -703,7 +691,13 @@ impl Workbench {
         if self.busy {
             return;
         }
-        if self.worker.send.send(job).is_ok() {
+        if matches!(&job, Job::Compare(..))
+            || matches!(&job, Job::FileView(_, kind, _) if kind == "Resolve Conflicts")
+        {
+            self.diff_generation = self.diff_loader.cancel();
+            self.diff_loading = false;
+        }
+        if self.worker.send.send((job, self.diff_generation)).is_ok() {
             self.busy = true;
             self.message = message.into();
             self.error.clear();
@@ -764,15 +758,16 @@ impl Workbench {
         self.state = Some(state);
         self.followups.clear();
         if changed_project {
-            self.diff_generation += 1;
+            self.diff_cache.clear();
+            self.diff_generation = self.diff_loader.cancel();
             self.diff_loading = false;
             self.file_history = None;
             self.annotation = None;
             self.conflict = None;
             self.picked = Default::default();
             self.selected = None;
-            self.rows.clear();
-            self.highlighted.clear();
+            self.rows = Arc::default();
+            self.highlighted = Arc::default();
             self.unified_indices.clear();
             self.patch.clear();
             self.log_commit.clear();
@@ -798,35 +793,32 @@ impl Workbench {
             self.log_ref = "HEAD".into();
             self.focused_diff = false;
         }
-        let state = self.state.as_ref().unwrap();
-        if let Some((file, staged, None)) = &self.selected {
-            let still_changed = state.changes.iter().find(|change| &change.path == file);
-            if let Some(change) = still_changed {
-                let staged = if *staged {
+        if let Some((file, staged, None)) = self.selected.clone() {
+            let change = self
+                .state
+                .as_ref()
+                .unwrap()
+                .changes
+                .iter()
+                .find(|change| change.path == file);
+            if let Some(change) = change {
+                let staged = if staged {
                     change.staged()
                 } else {
                     !change.unstaged()
                 };
-                self.followups.push_back((
-                    if change.conflict() {
-                        Job::FileView(
-                            state.root.clone(),
-                            "Resolve Conflicts".into(),
-                            Some(file.clone()),
-                        )
-                    } else {
-                        Job::Diff(state.root.clone(), file.clone(), staged, None)
-                    },
-                    tr("正在更新文件差异…"),
-                ));
+                self.select(file, staged, None);
             } else {
+                self.diff_generation = self.diff_loader.cancel();
+                self.diff_loading = false;
                 self.selected = None;
-                self.rows.clear();
-                self.highlighted.clear();
+                self.rows = Arc::default();
+                self.highlighted = Arc::default();
                 self.unified_indices.clear();
                 self.patch.clear();
             }
         }
+        let state = self.state.as_ref().unwrap();
         if (changed_project || changed_history) && !state.head.is_empty() {
             self.followups.push_back((
                 Job::History(
@@ -848,19 +840,17 @@ impl Workbench {
         }
     }
     fn select(&mut self, file: String, staged: bool, commit: Option<String>) {
-        if self.busy {
-            return;
-        }
-        self.diff_selected.clear();
-        self.conflict = None;
-        self.diff_generation += 1;
-        self.diff_loading = false;
         if commit.is_none()
             && self
                 .state
                 .as_ref()
                 .is_some_and(|s| s.changes.iter().any(|c| c.path == file && c.conflict()))
         {
+            if self.busy {
+                return;
+            }
+            self.diff_generation = self.diff_loader.cancel();
+            self.diff_loading = false;
             if let Some(root) = self.root() {
                 self.submit(
                     Job::FileView(root, "Resolve Conflicts".into(), Some(file)),
@@ -869,78 +859,152 @@ impl Workbench {
             }
             return;
         }
-        self.selected = None;
-        self.rows.clear();
-        self.highlighted.clear();
-        self.patch.clear();
         if let Some(root) = self.root() {
-            self.submit(Job::Diff(root, file, staged, commit), tr("正在读取差异…"));
+            let source = diff_loader::Source::File(root, file.clone(), staged, commit.clone());
+            self.begin_diff(file, staged, commit, source);
         }
     }
-    fn display_diff(&mut self, file: String, patch: String, staged: bool, commit: Option<String>) {
-        self.diff_selected.clear();
-        self.conflict = None;
-        self.diff_generation += 1;
-        self.diff_loading = false;
+    fn begin_diff(
+        &mut self,
+        file: String,
+        staged: bool,
+        commit: Option<String>,
+        source: diff_loader::Source,
+    ) {
+        // Keep only a few recently viewed diffs. Cached text is read-only until
+        // Git revalidates it; external edits and index changes are never trusted.
+        if !self.diff_loading && !self.rows.is_empty() {
+            if let (Some(root), Some(selection)) = (self.root(), self.selected.clone()) {
+                let bytes = self.patch.len()
+                    + self.rows.len() * std::mem::size_of::<DiffRow>()
+                    + self
+                        .rows
+                        .iter()
+                        .map(|row| {
+                            row.left.as_ref().map_or(0, |(_, text)| text.len())
+                                + row.right.as_ref().map_or(0, |(_, text)| text.len())
+                        })
+                        .sum::<usize>()
+                    + self
+                        .highlighted
+                        .iter()
+                        .flat_map(|(left, right)| [left, right])
+                        .map(|job| {
+                            std::mem::size_of::<egui::text::LayoutJob>()
+                                + job.text.len()
+                                + job.sections.len()
+                                    * std::mem::size_of::<egui::text::LayoutSection>()
+                        })
+                        .sum::<usize>();
+                self.diff_cache
+                    .retain(|entry| entry.root != root || entry.selection != selection);
+                if bytes <= 8 * 1024 * 1024 {
+                    while self.diff_cache.len() >= 3
+                        || self
+                            .diff_cache
+                            .iter()
+                            .map(|entry| entry.bytes)
+                            .sum::<usize>()
+                            + bytes
+                            > 8 * 1024 * 1024
+                    {
+                        self.diff_cache.pop_front();
+                    }
+                    self.diff_cache.push_back(diff_loader::Cached {
+                        root,
+                        selection,
+                        patch: self.patch.clone(),
+                        rows: self.rows.clone(),
+                        highlighted: self.highlighted.clone(),
+                        bytes,
+                    });
+                }
+            }
+        }
         let same_file = self.selected.as_ref().is_some_and(|selected| {
             selected.0 == file && selected.1 == staged && selected.2 == commit
         });
-        let previous_scroll = self.diff_vertical;
-        self.selected = Some((file.clone(), staged, commit));
-        if patch.len() > 2 * 1024 * 1024
-            || patch.lines().count() > 20_000
-            || patch.lines().any(|line| line.chars().count() > 2_000)
-        {
-            self.rows.clear();
-            self.highlighted.clear();
-            self.unified_indices.clear();
-            self.patch = tr("此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。").into();
-            return;
-        }
-        self.rows.clear();
-        self.highlighted.clear();
+        self.diff_selected.clear();
+        self.conflict = None;
+        self.selected = Some((file, staged, commit));
+        self.rows = Arc::default();
+        self.highlighted = Arc::default();
         self.unified_indices.clear();
+        self.patch.clear();
+        if let Some(index) = self.diff_cache.iter().position(|entry| {
+            Some(&entry.root) == self.state.as_ref().map(|state| &state.root)
+                && Some(&entry.selection) == self.selected.as_ref()
+        }) {
+            let cached = &self.diff_cache[index];
+            self.patch = cached.patch.clone();
+            self.rows = cached.rows.clone();
+            self.highlighted = cached.highlighted.clone();
+            self.update_unified_indices();
+        }
+        self.diff_requested = Instant::now();
         self.diff_loading = true;
-        self.followups.push_front((
-            Job::Highlight(self.diff_generation, file, patch.clone()),
-            tr("正在准备代码高亮…"),
-        ));
-        self.patch = patch;
-        self.difference = 0;
-        self.diff_vertical = 0.0;
-        if same_file {
-            self.diff_vertical = previous_scroll;
+        self.diff_generation = self.diff_loader.request(source);
+        if !same_file {
+            self.difference = 0;
+            self.diff_vertical = 0.0;
+        }
+    }
+    fn display_diff(&mut self, file: String, patch: String, staged: bool, commit: Option<String>) {
+        let source = diff_loader::Source::Patch(file.clone(), patch);
+        self.begin_diff(file, staged, commit, source);
+    }
+    fn update_unified_indices(&mut self) {
+        self.unified_indices = self
+            .rows
+            .iter()
+            .enumerate()
+            .flat_map(|(index, row)| {
+                if row.kind == 'M' {
+                    vec![(index, true), (index, false)]
+                } else {
+                    vec![(index, matches!(row.kind, '-' | '@' | 'F'))]
+                }
+            })
+            .collect();
+    }
+    fn receive_diff(&mut self) {
+        while let Ok((generation, reply)) = self.diff_loader.receive.try_recv() {
+            if generation != self.diff_generation {
+                continue;
+            }
+            match reply {
+                Ok(diff_loader::Loaded::Text(patch, rows)) => {
+                    self.diff_loading = false;
+                    if self.patch != patch {
+                        self.highlighted = Arc::default();
+                    }
+                    self.patch = patch;
+                    self.rows = rows;
+                    self.update_unified_indices();
+                }
+                Ok(diff_loader::Loaded::Highlighted(lines)) => self.highlighted = lines,
+                Err(error) => {
+                    self.diff_loading = false;
+                    self.rows = Arc::default();
+                    self.highlighted = Arc::default();
+                    self.unified_indices.clear();
+                    self.patch = error.clone();
+                    self.error = error;
+                }
+            }
         }
     }
     fn receive(&mut self) {
-        while let Ok(reply) = self.worker.receive.try_recv() {
+        while let Ok((generation, reply)) = self.worker.receive.try_recv() {
             self.busy = false;
             self.message = "就绪".into();
             match reply {
-                Ok(Reply::Highlighted(generation, rows, highlighted)) => {
-                    if generation == self.diff_generation {
-                        self.diff_loading = false;
-                        self.unified_indices = rows
-                            .iter()
-                            .enumerate()
-                            .flat_map(|(index, row)| {
-                                if row.kind == 'M' {
-                                    vec![(index, true), (index, false)]
-                                } else {
-                                    vec![(
-                                        index,
-                                        row.kind == '-' || row.kind == '@' || row.kind == 'F',
-                                    )]
-                                }
-                            })
-                            .collect();
-                        self.rows = rows;
-                        self.highlighted = highlighted;
-                    }
-                }
                 Ok(Reply::FileHistory(file, items)) => self.file_history = Some((file, items)),
                 Ok(Reply::Annotation(file, items)) => self.annotation = Some((file, items)),
                 Ok(Reply::Conflict(versions)) => {
+                    if generation != self.diff_generation {
+                        continue;
+                    }
                     self.conflict_choices = versions
                         .parts
                         .iter()
@@ -1028,6 +1092,9 @@ impl Workbench {
                     }
                 }
                 Ok(Reply::Diff(file, patch, staged, commit)) => {
+                    if generation != self.diff_generation {
+                        continue;
+                    }
                     self.display_diff(file, patch, staged, commit);
                 }
                 Ok(Reply::History(items, append)) => {
@@ -1200,6 +1267,7 @@ impl Workbench {
         prefix: &str,
         selected: Option<&str>,
         staged: bool,
+        actions_enabled: bool,
         picked: &mut FileSelection,
         visible: &mut Vec<String>,
         request: &mut Option<TreeAction>,
@@ -1220,10 +1288,21 @@ impl Workbench {
             })
             .body(|ui| {
                 Self::tree(
-                    ui, children, &path, selected, staged, picked, visible, request,
+                    ui,
+                    children,
+                    &path,
+                    selected,
+                    staged,
+                    actions_enabled,
+                    picked,
+                    visible,
+                    request,
                 )
             });
             header.response.context_menu(|ui| {
+                if !actions_enabled {
+                    ui.disable();
+                }
                 if ui
                     .button(if staged {
                         tr("Unstage Directory")
@@ -1298,6 +1377,9 @@ impl Workbench {
                         *request = Some(TreeAction::Focus(path.clone()));
                         ui.close();
                     }
+                    if !actions_enabled {
+                        ui.disable();
+                    }
                     if ui
                         .button(if *status == 'U' {
                             tr("Mark Resolved…")
@@ -1357,13 +1439,18 @@ impl Workbench {
                     }
                 });
                 if ui
-                    .small_button(if *status == 'U' {
-                        "↔"
-                    } else if staged {
-                        "−"
-                    } else {
-                        "+"
-                    })
+                    .add_enabled(
+                        actions_enabled,
+                        egui::Button::new(if *status == 'U' {
+                            "↔"
+                        } else if staged {
+                            "−"
+                        } else {
+                            "+"
+                        })
+                        .small()
+                        .frame(false),
+                    )
                     .on_hover_text(if *status == 'U' {
                         tr("解决冲突")
                     } else if staged {
@@ -1386,12 +1473,14 @@ impl Workbench {
         let panel = egui::SidePanel::left("commit")
             .default_width(340.0)
             .width_range(300.0..=600.0)
+            .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
             .resizable(true)
             .show(ctx, |ui| {
                 if self.modal_open() { ui.disable(); }
                 ui.horizontal(|ui| {
                     crate::appearance::toolbar(ui);
-                    ui.set_height(33.0);
+                    ui.set_height(41.0);
+                    ui.add_space(12.0);
                     ui.strong(tr("Commit"));
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if ui.add_sized([28.0, 28.0], egui::Button::new("−"))
@@ -1401,6 +1490,13 @@ impl Workbench {
                     });
                 });
                 ui.separator();
+                egui::TopBottomPanel::bottom("commit-message-panel")
+                    .default_height(196.0)
+                    .height_range(152.0..=350.0)
+                    .resizable(true)
+                    .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
+                    .show_inside(ui, |ui| self.commit_message(ui));
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
                         .hint_text(tr("筛选文件…"))
@@ -1416,13 +1512,13 @@ impl Workbench {
                 let mut selected_group = false;
                 egui::ScrollArea::vertical()
                     .id_salt("changes")
-                    .max_height((ui.available_height() - 226.0).max(40.0))
+                    .max_height(ui.available_height().max(40.0))
                     .auto_shrink([false, false])
                     .show(ui, |ui| {
                         ui.spacing_mut().item_spacing.y = 1.0;
                         ui.spacing_mut().interact_size.y = 24.0;
                         ui.spacing_mut().button_padding = egui::vec2(4.0, 2.0);
-                        ui.add_enabled_ui(!self.busy, |ui| {
+                        ui.scope(|ui| {
                             for (group, label) in [(3, "Merge Conflicts"), (0, "Staged"), (1, "Unstaged"), (2, "Unversioned Files")]
                             {
                                 let count = self.state.as_ref().map_or(0, |s| {
@@ -1459,6 +1555,7 @@ impl Workbench {
                                                     })
                                                     .map(|(f, _, _)| f.as_str()),
                                                 group == 0,
+                                                !self.busy,
                                                 &mut self.picked[group],
                                                 &mut visible,
                                                 &mut request,
@@ -1497,6 +1594,7 @@ impl Workbench {
                                                 "",
                                                 None,
                                                 group == 0,
+                                                !self.busy,
                                                 &mut self.picked[group],
                                                 &mut visible,
                                                 &mut request,
@@ -1535,46 +1633,7 @@ impl Workbench {
                         }
                     }
                 }
-                ui.separator();
-                ui.label(tr("Commit Message"));
-                if let Some(root) = self.root() {
-                    let draft = self.preferences.drafts.entry(root).or_default();
-                    ui.add_sized(
-                        [ui.available_width(), 90.0],
-                        egui::TextEdit::multiline(draft).hint_text(tr("提交说明…")),
-                    );
-                    let message = draft.clone();
-                    let staged = self
-                        .state
-                        .as_ref()
-                        .is_some_and(|s| s.changes.iter().any(git::Change::staged));
-                    let operation = self.state.as_ref().is_some_and(|state| state.operation);
-                    let conflicts = self.state.as_ref().is_some_and(|state| state.changes.iter().any(git::Change::conflict));
-                    if operation {
-                        if ui.add_enabled(!self.busy && !conflicts, egui::Button::new(tr("Continue Operation…"))).clicked() {
-                            self.confirmation = Some((tr("所有冲突已经解决，继续当前 Git 操作？").into(), Action::Advanced(Advanced::Continue)));
-                        }
-                        return;
-                    }
-                    ui.add_enabled_ui(!self.busy && !operation && !conflicts, |ui| {
-                        if ui.checkbox(&mut self.amend, tr("Amend")).changed() && self.amend {
-                            if let Some(root) = self.root() { self.submit(Job::CommitMessage(root), tr("正在读取上次提交说明…")); }
-                        }
-                        ui.horizontal(|ui| {
-                            if ui
-                                .add_enabled(
-                                    (staged || self.amend) && !message.trim().is_empty(),
-                                    egui::Button::new(if self.amend { tr("Amend Commit") } else { tr("Commit") }).min_size(egui::vec2(90.0, 30.0))
-                                        .fill(Color32::from_rgb(53, 116, 240)),
-                                )
-                                .clicked()
-                            {
-                                self.commit_changes(message.clone(), false);
-                            }
-                            if ui.add_enabled((staged || self.amend) && !message.trim().is_empty(), egui::Button::new(tr("Commit and Push…")).min_size(egui::vec2(150.0, 30.0))).clicked() { self.commit_changes(message.clone(), true); }
-                        });
-                    });
-                }
+                });
             });
         if ctx.input(|i| {
             i.pointer.any_pressed()
@@ -1584,6 +1643,95 @@ impl Workbench {
         }) {
             self.focused_tool = Some("commit");
         }
+    }
+    fn commit_message(&mut self, ui: &mut egui::Ui) {
+        let Some(root) = self.root() else { return };
+        let message = self
+            .preferences
+            .drafts
+            .get(&root)
+            .cloned()
+            .unwrap_or_default();
+        let state = self.state.as_ref().unwrap();
+        let staged = state.changes.iter().any(git::Change::staged);
+        let operation = state.operation;
+        let conflicts = state.changes.iter().any(git::Change::conflict);
+        egui::TopBottomPanel::bottom("commit-actions")
+            .exact_height(48.0)
+            .frame(
+                egui::Frame::new()
+                    .fill(PANEL)
+                    .inner_margin(egui::Margin::symmetric(8, 8)),
+            )
+            .show_inside(ui, |ui| {
+                ui.add_enabled_ui(!self.busy && !conflicts, |ui| {
+                    if operation {
+                        if ui.button(tr("Continue Operation…")).clicked() {
+                            self.confirmation = Some((
+                                tr("所有冲突已经解决，继续当前 Git 操作？").into(),
+                                Action::Advanced(Advanced::Continue),
+                            ));
+                        }
+                        return;
+                    }
+                    ui.horizontal(|ui| {
+                        if ui
+                            .add_enabled(
+                                (staged || self.amend) && !message.trim().is_empty(),
+                                egui::Button::new(if self.amend {
+                                    tr("Amend Commit")
+                                } else {
+                                    tr("Commit")
+                                })
+                                .min_size(egui::vec2(90.0, 30.0))
+                                .fill(Color32::from_rgb(53, 116, 240)),
+                            )
+                            .clicked()
+                        {
+                            self.commit_changes(message.clone(), false);
+                        }
+                        if ui
+                            .add_enabled(
+                                (staged || self.amend) && !message.trim().is_empty(),
+                                egui::Button::new(tr("Commit and Push…"))
+                                    .min_size(egui::vec2(150.0, 30.0)),
+                            )
+                            .clicked()
+                        {
+                            self.commit_changes(message.clone(), true);
+                        }
+                    });
+                });
+            });
+        egui::Frame::new()
+            .inner_margin(egui::Margin::symmetric(8, 4))
+            .show(ui, |ui| {
+                ui.add_enabled_ui(!self.busy && !operation && !conflicts, |ui| {
+                    if ui.checkbox(&mut self.amend, tr("Amend")).changed() && self.amend {
+                        self.submit(
+                            Job::CommitMessage(root.clone()),
+                            tr("正在读取上次提交说明…"),
+                        );
+                    }
+                });
+            });
+        let rect = ui.available_rect_before_wrap();
+        ui.painter().rect_filled(rect, 0.0, BG);
+        ui.painter().hline(
+            rect.x_range(),
+            rect.top(),
+            egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
+        );
+        let draft = self.preferences.drafts.entry(root).or_default();
+        ui.add_sized(
+            rect.size(),
+            egui::TextEdit::multiline(draft)
+                .id_salt("commit-message")
+                .font(egui::TextStyle::Monospace)
+                .frame(false)
+                .margin(egui::vec2(10.0, 8.0))
+                .hint_text(RichText::new(tr("提交说明…")).color(MUTED)),
+        );
     }
     fn commit_changes(&mut self, message: String, push: bool) {
         if self.busy
@@ -1645,8 +1793,16 @@ impl Workbench {
                     .iter()
                     .enumerate()
                     {
-                        if crate::appearance::tool_tab(ui, tr(name), self.log_tab == i).clicked() {
+                        if crate::appearance::tool_tab(
+                            ui,
+                            tr(name),
+                            self.log_tab == i,
+                            self.focused_tool == Some("git"),
+                        )
+                        .clicked()
+                        {
                             self.log_tab = i;
+                            self.focused_tool = Some("git");
                             if i == 5 {
                                 if let Some(root) = self.root() {
                                     self.submit(Job::Shelves(root), tr("正在读取 Shelf…"));
@@ -1680,7 +1836,7 @@ impl Workbench {
                 );
                 crate::appearance::panel_body(ui, |ui| {
                     egui::Frame::new().inner_margin(8).show(ui, |ui| {
-                        if self.busy {
+                        if self.busy && self.log_tab != 0 {
                             ui.disable();
                         }
                         match self.log_tab {
@@ -2367,6 +2523,10 @@ impl eframe::App for Workbench {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.window_checked {
+            if self.startup_maximized {
+                // Viewport output is applied by eframe after swap_buffers.
+                ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
+            }
             if let Some(rect) = ctx.input(|input| input.viewport().inner_rect) {
                 if rect.width() < 1000.0 || rect.height() < 680.0 {
                     ctx.send_viewport_cmd(egui::ViewportCommand::InnerSize(egui::vec2(
@@ -2377,6 +2537,7 @@ impl eframe::App for Workbench {
             }
         }
         self.receive();
+        self.receive_diff();
         let focused = ctx.input(|input| input.focused);
         if focused
             && !self.window_focused
@@ -2587,6 +2748,7 @@ impl eframe::App for Workbench {
         }
         // Event driven: no constant polling or rendering while idle.
         if std::env::args().any(|a| a == "--smoke") {
+            self.smoke_interaction(ctx);
             if !self.busy && self.selected.is_none() && self.error.is_empty() {
                 if let Some(file) = self.state.as_ref().and_then(|s| {
                     s.changes

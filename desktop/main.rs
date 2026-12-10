@@ -29,6 +29,8 @@ fn main() -> eframe::Result {
         return Ok(());
     }
     let smoke = arguments.iter().any(|arg| arg == "--smoke");
+    let startup_maximized = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let window_maximized = startup_maximized.clone();
     let size = if smoke && std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() == Ok("Narrow") {
         [1080.0, 720.0]
     } else {
@@ -37,6 +39,16 @@ fn main() -> eframe::Result {
     eframe::run_native(
         "GITFROMIDEA",
         eframe::NativeOptions {
+            // Winit's Windows maximize path calls ShowWindow even while hidden.
+            // Preserve the restored preference, but defer applying it until a
+            // complete frame has reached the front buffer.
+            window_builder: Some(Box::new(move |builder| {
+                window_maximized.store(
+                    builder.maximized.unwrap_or(false),
+                    std::sync::atomic::Ordering::Relaxed,
+                );
+                builder.with_maximized(false)
+            })),
             persist_window: !arguments.iter().any(|arg| arg == "--smoke"),
             persistence_path: std::env::var_os("GIT_WORKBENCH_CAPTURE")
                 .map(|path| std::path::PathBuf::from(path).with_extension("state.ron")),
@@ -47,12 +59,21 @@ fn main() -> eframe::Result {
                 )
                 .with_inner_size(size)
                 .with_min_inner_size([1000.0, 680.0])
-                .with_maximized(!arguments.iter().any(|arg| arg == "--smoke"))
+                .with_maximized(
+                    !smoke
+                        || std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref()
+                            == Ok("StartupMaximized"),
+                )
                 // Keep existing projects, review drafts and window preferences.
                 .with_app_id("git-workbench-desktop"),
             renderer: eframe::Renderer::Glow,
             ..Default::default()
         },
-        Box::new(|cc| Ok(Box::new(ui::Workbench::new(cc)))),
+        Box::new(move |cc| {
+            Ok(Box::new(ui::Workbench::new(
+                cc,
+                startup_maximized.load(std::sync::atomic::Ordering::Relaxed),
+            )))
+        }),
     )
 }

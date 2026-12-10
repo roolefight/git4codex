@@ -65,11 +65,15 @@ pub fn install(ctx: &egui::Context) {
 
 // Tool-window header tabs: flat Gray2/Gray3 surface and Blue6 underline,
 // matching ToolWindow.Header / HeaderTab in IntelliJ New UI.
-pub fn tool_tab(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Response {
+pub fn tool_tab(ui: &mut egui::Ui, label: &str, selected: bool, focused: bool) -> egui::Response {
     let text = ui.painter().layout_no_wrap(
         label.into(),
         FontId::proportional(14.0),
-        Color32::from_rgb(223, 225, 229),
+        if selected {
+            Color32::from_rgb(223, 225, 229)
+        } else {
+            Color32::from_rgb(157, 160, 168)
+        },
     );
     let (rect, response) =
         ui.allocate_exact_size(egui::vec2(text.size().x + 28.0, 41.0), egui::Sense::click());
@@ -81,7 +85,11 @@ pub fn tool_tab(ui: &mut egui::Ui, label: &str, selected: bool) -> egui::Respons
         ui.painter().rect_filled(
             egui::Rect::from_min_max(egui::pos2(rect.left(), rect.bottom() - 3.0), rect.max),
             2.0,
-            Color32::from_rgb(53, 116, 240),
+            if focused {
+                Color32::from_rgb(53, 116, 240)
+            } else {
+                Color32::from_rgb(111, 115, 122)
+            },
         );
     }
     ui.painter().galley(
@@ -151,48 +159,23 @@ pub fn panel_body(ui: &mut egui::Ui, contents: impl FnOnce(&mut egui::Ui)) {
 pub fn prepare_renderer(cc: &eframe::CreationContext<'_>) {
     cc.egui_ctx
         .send_viewport_cmd(egui::ViewportCommand::SetTheme(egui::SystemTheme::Dark));
-    // eframe 0.33 Glow shows the window before its first swap_buffers. Clear
-    // both default buffers while hidden so that initial presentation is dark.
-    if let Some(gl) = &cc.gl {
-        use eframe::glow::HasContext;
-        unsafe {
-            let desktop = !gl.version().is_embedded;
-            if desktop {
-                gl.draw_buffer(eframe::glow::FRONT_AND_BACK);
-            }
-            gl.clear_color(30.0 / 255.0, 31.0 / 255.0, 34.0 / 255.0, 1.0);
-            gl.clear(eframe::glow::COLOR_BUFFER_BIT);
-            if desktop {
-                gl.draw_buffer(eframe::glow::BACK);
-            }
-            gl.flush();
-            if desktop && std::env::args().any(|arg| arg == "--smoke") {
-                let mut pixel = [0; 4];
-                gl.read_buffer(eframe::glow::FRONT);
-                gl.read_pixels(
-                    0,
-                    0,
-                    1,
-                    1,
-                    eframe::glow::RGBA,
-                    eframe::glow::UNSIGNED_BYTE,
-                    eframe::glow::PixelPackData::Slice(Some(&mut pixel)),
-                );
-                gl.read_buffer(eframe::glow::BACK);
-                assert_eq!(
-                    gl.get_error(),
-                    eframe::glow::NO_ERROR,
-                    "Startup buffer initialization failed"
-                );
-                assert!(
-                    pixel[..3]
-                        .iter()
-                        .zip([30u8, 31, 34])
-                        .all(|(value, expected)| value.abs_diff(expected) <= 1),
-                    "Startup front buffer is not dark: {pixel:?}"
-                );
-            }
+    // Startup verification uses the actual native visibility state, not merely
+    // the color of a hidden OpenGL buffer.
+    #[cfg(windows)]
+    if std::env::args().any(|arg| arg == "--smoke") {
+        use raw_window_handle::{HasWindowHandle, RawWindowHandle};
+        if let RawWindowHandle::Win32(handle) = cc.window_handle().expect("Native window").as_raw()
+        {
+            let visible = unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::IsWindowVisible(handle.hwnd.get() as _)
+            };
+            assert_eq!(
+                visible, 0,
+                "Native window became visible before its first frame"
+            );
         }
+        cc.egui_ctx
+            .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
     }
 }
 
@@ -221,7 +204,7 @@ mod tests {
                         .frame(egui::Frame::NONE)
                         .show(ctx, |ui| {
                             ui.set_min_height(ui.available_height());
-                            tool_tab(ui, "Log", true);
+                            tool_tab(ui, "Log", true, true);
                             panel_body(ui, |ui| {
                                 ui.allocate_space(egui::vec2(100.0, content_height));
                             });

@@ -76,6 +76,10 @@ impl Workbench {
             crate::appearance::toolbar(ui);
             ui.set_height(40.0);
             ui.add_space(10.0);
+            if self.diff_loading && !self.rows.is_empty() {
+                ui.add(egui::Spinner::new().size(14.0))
+                    .on_hover_text(tr("正在更新文件差异…"));
+            }
             if self.focused_diff && ui.button(tr("← Back · Esc")).clicked() {
                 self.focused_diff = false;
             }
@@ -132,11 +136,15 @@ impl Workbench {
             });
         });
         ui.separator();
-        if self.diff_loading || (self.busy && self.rows.is_empty()) {
+        if (self.diff_loading || self.busy) && self.rows.is_empty() {
             ui.vertical_centered(|ui| {
                 ui.add_space(40.0);
                 ui.spinner();
-                ui.label(tr(&self.message));
+                ui.label(tr(if self.diff_loading {
+                    "正在读取差异…"
+                } else {
+                    &self.message
+                }));
             });
             return;
         }
@@ -195,7 +203,7 @@ impl Workbench {
                 ui.separator();
                 stage_selection = ui
                     .add_enabled(
-                        !self.busy && !self.diff_selected.is_empty(),
+                        !self.busy && !self.diff_loading && !self.diff_selected.is_empty(),
                         egui::Button::new(tr(if staged {
                             "Unstage Selected Lines"
                         } else {
@@ -365,6 +373,9 @@ impl Workbench {
         }
     }
     fn stage_diff_rows(&mut self, selection: BTreeSet<usize>, unstage: bool) {
+        if self.diff_loading {
+            return;
+        }
         let Some((file, _, None)) = self.selected.clone() else {
             return;
         };
@@ -476,6 +487,7 @@ impl Workbench {
                                     }))
                                     .clicked()
                                     && !self.busy
+                                    && !self.diff_loading
                                 {
                                     hunk = Some(
                                         self.rows[..index].iter().filter(|r| r.kind == '@').count(),
@@ -508,7 +520,7 @@ impl Workbench {
                             Color32::from_rgb(111, 115, 122),
                         );
                     }
-                    if !historical && line.is_some() {
+                    if !historical && !self.diff_loading && line.is_some() {
                         if let Some(block) = block {
                             let block_control = index == block.rows.start
                                 && (side.is_none() || !left || block.right.is_empty());
@@ -569,12 +581,21 @@ impl Workbench {
                             }
                         }
                     }
-                    let job = if left {
-                        &self.highlighted[index].0
+                    // Show text as soon as Git returns; syntax coloring must not
+                    // delay selection or block the next file request.
+                    let galley = if let Some(jobs) = self.highlighted.get(index) {
+                        ui.fonts_mut(|fonts| {
+                            fonts.layout_job(if left { jobs.0.clone() } else { jobs.1.clone() })
+                        })
                     } else {
-                        &self.highlighted[index].1
+                        let text = if left { &row.left } else { &row.right };
+                        ui.painter().layout_no_wrap(
+                            text.as_ref()
+                                .map_or(String::new(), |(_, text)| text.clone()),
+                            FontId::monospace(14.0),
+                            Color32::from_rgb(188, 190, 196),
+                        )
                     };
-                    let galley = ui.fonts_mut(|fonts| fonts.layout_job(job.clone()));
                     ui.painter()
                         .with_clip_rect(
                             egui::Rect::from_min_max(
@@ -589,7 +610,8 @@ impl Workbench {
                             Color32::WHITE,
                         );
                     response.context_menu(|ui| {
-                        if !historical && matches!(row.kind, 'M' | '+' | '-') {
+                        if !historical && !self.diff_loading && matches!(row.kind, 'M' | '+' | '-')
+                        {
                             if ui.button(tr("Include Selected Line")).clicked() {
                                 self.diff_selected.insert(index);
                                 ui.close();

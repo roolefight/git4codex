@@ -2,7 +2,7 @@
 
 以 IDEA 的 Git 工具窗口、暂存区、Diff、日志和操作流程为参照的独立 Windows 应用。Rust 原生界面，调用系统 Git；不依赖 Codex、IntelliJ、JVM、Node 或浏览器。
 
-当前为 **0.9.1 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
+当前为 **0.9.2 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
 
 [Windows 版本与下载](https://github.com/roolefight/git4codex/releases) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
 
@@ -52,3 +52,5 @@ cargo fetch --locked
 ## 许可与来源
 
 项目代码采用 [MIT](LICENSE)。JetBrains 图标与配色依据保留 Apache-2.0 声明，见 [第三方声明](third_party/jetbrains/NOTICE)。JetBrains Mono 字体采用 [SIL OFL](third_party/jetbrains-mono/OFL.txt)。TypeScript 语法保留 [上游 Apache-2.0 声明](third_party/typescript/NOTICE)，Oniguruma 保留 [上游许可](third_party/oniguruma/LICENSE)。使用系统 Git 执行仓库操作，不嵌入 IntelliJ 的 Java 插件或运行时。该项目不隶属于 JetBrains。
+
+eframe 0.33.3 使用附带的 [启动显示顺序补丁](vendor/eframe/PATCHES.md)，保留其 MIT / Apache-2.0 许可证；补丁来源与许可证同时包含在发布包中。

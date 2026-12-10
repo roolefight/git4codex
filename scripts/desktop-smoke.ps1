@@ -1,4 +1,4 @@
-param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
+param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks','FileSwitch','StartupMaximized','RestoreMaximized')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
@@ -79,6 +79,9 @@ $capture = Join-Path $runtime ('desktop-' + [guid]::NewGuid().ToString('N') + '.
 if ($View -eq 'RestoreSmall') {
     @{ window = '(inner_position_pixels:None,outer_position_pixels:None,fullscreen:false,maximized:false,inner_size_points:Some((x:64.0,y:64.0)))' } | ConvertTo-Json | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'state.ron')) -Encoding utf8
 }
+if ($View -eq 'RestoreMaximized') {
+    @{ window = '(inner_position_pixels:None,outer_position_pixels:None,fullscreen:false,maximized:true,inner_size_points:Some((x:1360.0,y:900.0)))' } | ConvertTo-Json | Set-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'state.ron')) -Encoding utf8
+}
 $env:GIT_WORKBENCH_CAPTURE = $capture
 $env:GIT_WORKBENCH_SMOKE_VIEW = $View
 $env:GITFROMIDEA_SMOKE_LANGUAGE = $Language
@@ -107,4 +110,11 @@ if ($View -eq 'TabCycle') {
     $layout = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'layout.json')) -Raw | ConvertFrom-Json
     if ($layout.tabs -ne 6) { throw 'Native tab switching was not verified.' }
     Write-Output "Verified native tab switching: 6 tabs, stable height $($layout.height) px"
+}
+
+if (-not (Test-Path -LiteralPath ([IO.Path]::ChangeExtension($capture,'first.png')))) { throw 'The first native frame was not verified.' }
+if ($View -eq 'FileSwitch') {
+    $switches = Get-Content -LiteralPath ([IO.Path]::ChangeExtension($capture,'switches.json')) -Raw | ConvertFrom-Json
+    if ($switches.Count -ne 12) { throw 'File switching was not verified.' }
+    $switches | ConvertTo-Json
 }

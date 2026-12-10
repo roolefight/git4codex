@@ -7,7 +7,7 @@ try {
     if ($version -notmatch '^\d+\.\d+\.\d+(?:-[A-Za-z0-9.]+)?$') { throw 'Invalid Cargo version.' }
     $executable = Join-Path $projectRoot 'target/release/gitfromidea.exe'
     if (-not (Test-Path -LiteralPath $executable)) { throw 'Run cargo build --release --locked first.' }
-    $sourceFiles = @(Get-ChildItem -LiteralPath 'desktop' -Recurse -File) + @(Get-Item -LiteralPath 'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml')
+    $sourceFiles = @(Get-ChildItem -LiteralPath 'desktop','vendor' -Recurse -File) + @(Get-Item -LiteralPath 'Cargo.toml','Cargo.lock','build.rs','.cargo/config.toml')
     $newestSource = $sourceFiles | Sort-Object LastWriteTimeUtc -Descending | Select-Object -First 1
     if ((Get-Item -LiteralPath $executable).LastWriteTimeUtc -lt $newestSource.LastWriteTimeUtc) { throw 'The executable is older than the source. Rebuild before packaging.' }
     $release = Join-Path $projectRoot 'release'
@@ -37,6 +37,7 @@ try {
         $destination = Join-Path $licenses ($package.name + '-' + $package.version)
         New-Item -ItemType Directory -Path $destination -Force | Out-Null
         Get-ChildItem -LiteralPath $packageRoot -File | Where-Object { $_.Name -match '^(LICENSE|LICENCE|COPYING|NOTICE)' } | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $destination }
+        if ($package.name -eq 'eframe') { Copy-Item -LiteralPath (Join-Path $packageRoot 'PATCHES.md') -Destination $destination }
         if ($package.license_file) {
             $licenseFile = [IO.Path]::GetFullPath((Join-Path $packageRoot $package.license_file))
             if ($licenseFile.StartsWith($packageRoot + [IO.Path]::DirectorySeparatorChar,[StringComparison]::OrdinalIgnoreCase) -and (Test-Path -LiteralPath $licenseFile -PathType Leaf)) { Copy-Item -LiteralPath $licenseFile -Destination $destination }

@@ -33,6 +33,18 @@ fn output(root: &Path, args: &[&str]) -> Result<(bool, Vec<u8>)> {
 }
 
 fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result<(bool, Vec<u8>)> {
+    output_cancellable(root, args, input, &|| false)
+}
+
+fn output_cancellable(
+    root: &Path,
+    args: &[&str],
+    input: Option<&[u8]>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<(bool, Vec<u8>)> {
+    if cancelled() {
+        return Err("Diff request superseded".into());
+    }
     let mut command = Command::new("git");
     command
         .current_dir(root)
@@ -107,6 +119,11 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
     });
     let started = Instant::now();
     let status = loop {
+        if cancelled() {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Diff request superseded".into());
+        }
         match child.try_wait() {
             Ok(Some(status)) => break status,
             Ok(None) => {}
@@ -507,6 +524,28 @@ fn oid(value: &str) -> Result<()> {
 }
 
 pub fn diff(root: &Path, file: &str, staged: bool, commit: Option<&str>) -> Result<String> {
+    diff_cancellable(root, file, staged, commit, &|| false)
+}
+
+pub fn diff_cancellable(
+    root: &Path,
+    file: &str,
+    staged: bool,
+    commit: Option<&str>,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<String> {
+    // Only read-only diff requests use cancellation. Git writes still finish
+    // under the existing serialized worker and snapshot validation.
+    let run = |root: &Path, args: &[&str]| {
+        let (success, bytes) = output_cancellable(root, args, None, cancelled)?;
+        let text = String::from_utf8(bytes)
+            .map_err(|_| tr("路径或 Git 输出不是 UTF-8，未执行后续操作。"))?;
+        if success {
+            Ok(text)
+        } else {
+            Err(text.trim().to_owned())
+        }
+    };
     let target = checked_path(root, file)?;
     if let Some(commit) = commit {
         oid(commit)?;

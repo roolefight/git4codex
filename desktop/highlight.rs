@@ -5,7 +5,8 @@ pub(super) fn lines(
     rows: &[DiffRow],
     syntaxes: &SyntaxSet,
     theme: &Theme,
-) -> Vec<(egui::text::LayoutJob, egui::text::LayoutJob)> {
+    cancelled: impl Fn() -> bool,
+) -> Option<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>> {
     let extension = file.rsplit('.').next().unwrap_or("");
     let extension = if extension == "jsx" { "tsx" } else { extension };
     let mut syntax = syntaxes
@@ -76,6 +77,9 @@ pub(super) fn lines(
     }
     rows.iter()
         .map(|r| {
+            if cancelled() {
+                return None;
+            }
             if r.kind == 'F' {
                 let path = r
                     .left
@@ -88,12 +92,12 @@ pub(super) fn lines(
                     .unwrap_or_else(|| syntaxes.find_syntax_plain_text());
                 left = HighlightLines::new(syntax, theme);
                 right = HighlightLines::new(syntax, theme);
-                return Default::default();
+                return Some(Default::default());
             }
             if r.kind == '@' {
                 left = HighlightLines::new(syntax, theme);
                 right = HighlightLines::new(syntax, theme);
-                return Default::default();
+                return Some(Default::default());
             }
             let changes = if r.kind == 'M' {
                 crate::inline_diff::changed_ranges(
@@ -103,10 +107,10 @@ pub(super) fn lines(
             } else {
                 (Vec::new(), Vec::new())
             };
-            (
+            Some((
                 line(r.left.as_ref(), &mut left, syntaxes, &changes.0),
                 line(r.right.as_ref(), &mut right, syntaxes, &changes.1),
-            )
+            ))
         })
         .collect()
 }
