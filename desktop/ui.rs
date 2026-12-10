@@ -16,6 +16,8 @@ mod highlight;
 mod hosting_ui;
 #[path = "log_ui.rs"]
 mod log_ui;
+#[path = "menu_ui.rs"]
+mod menu_ui;
 #[path = "push_ui.rs"]
 mod push_ui;
 #[path = "rebase_ui.rs"]
@@ -54,6 +56,8 @@ pub(crate) struct Preferences {
     language: Language,
     projects: Vec<PathBuf>,
     current: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    startup_snapshot: Option<Snapshot>,
     drafts: BTreeMap<PathBuf, String>,
     #[serde(default)]
     accounts: BTreeMap<PathBuf, Account>,
@@ -513,6 +517,7 @@ pub struct Workbench {
     startup_maximized: bool,
     last_refresh: Instant,
     state: Option<Snapshot>,
+    restoring_snapshot: bool,
     busy: bool,
     message: String,
     error: String,
@@ -603,12 +608,15 @@ impl Workbench {
             }
         }
         cc.egui_ctx.set_fonts(fonts);
+        crate::startup_checkpoint("fonts_configured");
         let mut preferences: Preferences = cc
             .storage
             .and_then(|s| eframe::get_value(s, "projects"))
             .unwrap_or_default();
         if std::env::args().any(|a| a == "--smoke") {
-            preferences = Preferences::default();
+            if std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() != Ok("StartupRestore") {
+                preferences = Preferences::default();
+            }
             preferences.language =
                 if std::env::var("GITFROMIDEA_SMOKE_LANGUAGE").as_deref() == Ok("en") {
                     Language::English
@@ -644,6 +652,7 @@ impl Workbench {
             startup_maximized,
             last_refresh: Instant::now(),
             state: None,
+            restoring_snapshot: false,
             busy: false,
             message: "就绪".into(),
             error: String::new(),
@@ -697,8 +706,16 @@ impl Workbench {
         if let Some(path) = initial
             .filter(|_| std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref() != Ok("Welcome"))
         {
-            app.submit(Job::Open(path), tr("正在打开仓库…"));
+            let cached = app.preferences.startup_snapshot.clone().filter(|cached| cached.root == path);
+            app.submit(Job::Open(path), tr(if cached.is_some() { "正在核对仓库，完成后可执行 Git 操作…" } else { "正在打开仓库…" }));
+            if let Some(cached) = cached.filter(|_| app.busy) {
+                app.trees = Self::change_trees(&cached.changes);
+                app.state = Some(cached);
+                app.restoring_snapshot = true;
+                crate::startup_checkpoint("project_view_restored");
+            }
         }
+        crate::startup_checkpoint("app_created");
         app
     }
     fn submit(&mut self, job: Job, message: &str) {
@@ -721,6 +738,7 @@ impl Workbench {
         self.state.as_ref().map(|s| s.root.clone())
     }
     fn mutate(&mut self, action: Action) {
+        if self.restoring_snapshot { return; }
         if let Some(s) = &self.state {
             self.submit(
                 Job::Mutate(s.root.clone(), s.version.clone(), action),
@@ -734,7 +752,9 @@ impl Workbench {
         }
     }
     fn set_state(&mut self, state: Snapshot) {
-        let changed_project = self.root().as_ref() != Some(&state.root);
+        crate::startup_checkpoint("repository_ready");
+        let restored = std::mem::take(&mut self.restoring_snapshot);
+        let changed_project = restored || self.root().as_ref() != Some(&state.root);
         let changed_history = self.state.as_ref().is_none_or(|previous| {
             previous.head != state.head || previous.references_version != state.references_version
         });
@@ -750,21 +770,13 @@ impl Workbench {
             self.preferences.projects.push(state.root.clone());
         }
         self.preferences.current = Some(state.root.clone());
-        self.trees = Default::default();
-        for file in &state.changes {
-            if file.conflict() {
-                self.trees[3].insert(&file.path, &file.path, 'U');
-                continue;
-            }
-            if file.staged() {
-                self.trees[0].insert(&file.path, &file.path, file.index);
-            }
-            if file.work == '?' {
-                self.trees[2].insert(&file.path, &file.path, '?');
-            } else if file.unstaged() {
-                self.trees[1].insert(&file.path, &file.path, file.work);
-            }
-        }
+        self.trees = Self::change_trees(&state.changes);
+        // A single bounded view of the last project makes restart independent
+        // of slow Windows Git launches. It is never accepted as a write token.
+        self.preferences.startup_snapshot = (state.changes.len() <= 2000
+            && state.branches.len() <= 2000 && state.stashes.len() <= 2000)
+            .then(|| state.clone());
+        self.save_preferences = true;
         for (group, paths) in self.picked.iter_mut().enumerate() {
             let current: BTreeSet<_> = self.trees[group].paths().into_iter().collect();
             paths.paths.retain(|path| current.contains(path));
@@ -856,6 +868,22 @@ impl Workbench {
             self.followups
                 .push_back((Job::Shelves(state.root.clone()), tr("正在更新 Shelf…")));
         }
+    }
+    fn change_trees(changes: &[git::Change]) -> [Tree; 4] {
+        let mut trees: [Tree; 4] = Default::default();
+        for file in changes {
+            if file.conflict() {
+                trees[3].insert(&file.path, &file.path, 'U');
+                continue;
+            }
+            if file.staged() { trees[0].insert(&file.path, &file.path, file.index); }
+            if file.work == '?' {
+                trees[2].insert(&file.path, &file.path, '?');
+            } else if file.unstaged() {
+                trees[1].insert(&file.path, &file.path, file.work);
+            }
+        }
+        trees
     }
     fn select(&mut self, file: String, staged: bool, commit: Option<String>) {
         if commit.is_none()
@@ -1157,6 +1185,13 @@ impl Workbench {
                 Ok(Reply::Done) => {}
                 Err(error) => {
                     self.log_view.loading = false;
+                    if self.restoring_snapshot {
+                        self.restoring_snapshot = false;
+                        self.state = None;
+                        self.trees = Default::default();
+                        self.preferences.startup_snapshot = None;
+                        self.save_preferences = true;
+                    }
                     self.error = error;
                     self.message = "操作未完成，请刷新检查".into();
                 }
@@ -1164,6 +1199,7 @@ impl Workbench {
         }
     }
     fn request_push(&mut self) {
+        if self.restoring_snapshot { return; }
         if let Some(s) = &self.state {
             self.remote = s.remotes.first().cloned().unwrap_or_default();
             self.target = s.branch.clone();
@@ -1203,8 +1239,6 @@ impl Workbench {
                 ui.spacing_mut().button_padding = egui::vec2(10.0, 5.0);
                 ui.horizontal_centered(|ui| {
                     ui.add_enabled_ui(!self.busy && !self.modal_open(), |ui| {
-                        self.git_menu(ui);
-                        ui.add_space(6.0);
                         let project = self
                             .root()
                             .and_then(|path| {
@@ -2387,6 +2421,7 @@ impl eframe::App for Workbench {
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         if !self.window_checked {
+            crate::startup_checkpoint("first_update");
             if self.startup_maximized {
                 // Viewport output is applied by eframe after swap_buffers.
                 ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(true));
@@ -2419,6 +2454,8 @@ impl eframe::App for Workbench {
                 let previous_error = std::mem::take(&mut self.error);
                 self.submit(job, message);
                 self.error = previous_error;
+            } else if self.state.is_some() {
+                crate::startup_checkpoint("initial_load_complete");
             }
         }
         if !self.modal_open() {
@@ -2472,6 +2509,7 @@ impl eframe::App for Workbench {
         {
             self.log_tab = ((self.started.elapsed().as_secs() - 6) / 2 % 6) as usize;
         }
+        self.menu_bar(ctx);
         self.toolbar(ctx);
         egui::TopBottomPanel::bottom("status")
             .exact_height(28.0)
@@ -2499,30 +2537,7 @@ impl eframe::App for Workbench {
                         ));
                     }
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        ui.menu_button(tr("Language"), |ui| {
-                            for (language, label) in [
-                                (Language::System, tr("Follow System")),
-                                (Language::Chinese, "简体中文"),
-                                (Language::English, "English"),
-                            ] {
-                                if ui
-                                    .selectable_value(
-                                        &mut self.preferences.language,
-                                        language,
-                                        label,
-                                    )
-                                    .changed()
-                                {
-                                    crate::i18n::set_language(language);
-                                    if !self.busy && self.error.is_empty() {
-                                        self.message = "就绪".into();
-                                    }
-                                    self.save_preferences = true;
-                                    ctx.request_repaint();
-                                    ui.close();
-                                }
-                            }
-                        });
+                        ui.menu_button(tr("Language"), |ui| self.language_menu(ui));
                     });
                 });
             });
@@ -2594,6 +2609,9 @@ impl eframe::App for Workbench {
         }
         self.dialogs(ctx);
         self.hosting_dialogs(ctx);
+        // The client title bar remains above modal backdrops, like native
+        // window chrome. Its application menus are disabled by modal_open().
+        ctx.move_to_top(egui::LayerId::new(egui::Order::Foreground, egui::Id::new("window-title-bar")));
         if self.save_preferences && !std::env::args().any(|argument| argument == "--smoke") {
             if let Some(storage) = frame.storage_mut() {
                 eframe::set_value(storage, "projects", &self.preferences);
@@ -2610,8 +2628,20 @@ impl eframe::App for Workbench {
                 .show(ctx, |ui| self.diff_content(ui, ctx));
             self.diff_window = open;
         }
+        crate::appearance::resize_window(ctx);
         // Event driven: no constant polling or rendering while idle.
         if std::env::args().any(|a| a == "--smoke") {
+            if matches!(std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref(), Ok("Startup" | "StartupRestore")) {
+                if self.restoring_snapshot { assert!(self.busy, "Unverified startup view must not enable writes"); }
+                if self.save_preferences && !self.busy && self.state.is_some() {
+                    if let Some(storage) = frame.storage_mut() {
+                        eframe::set_value(storage, "projects", &self.preferences);
+                        storage.flush();
+                        self.save_preferences = false;
+                        crate::startup_checkpoint("startup_state_saved");
+                    }
+                }
+            }
             self.smoke_interaction(ctx);
             if !self.busy && self.selected.is_none() && self.error.is_empty() {
                 if let Some(file) = self.state.as_ref().and_then(|s| {

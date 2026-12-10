@@ -25,6 +25,27 @@ pub(super) fn save_image(path: &std::path::Path, image: &egui::ColorImage) {
 }
 
 impl Workbench {
+    pub(super) fn smoke_menu(
+        &self,
+        ctx: &egui::Context,
+        button: &egui::Response,
+        bounds: Option<egui::Rect>,
+    ) {
+        if !std::env::args().any(|argument| argument == "--smoke")
+            || !matches!(std::env::var("GIT_WORKBENCH_SMOKE_VIEW").as_deref(), Ok("Menu" | "MenuNarrow"))
+            || self.busy || self.started.elapsed() < Duration::from_secs(3)
+        {
+            return;
+        }
+        if let Some(bounds) = bounds {
+            assert!(ctx.content_rect().contains_rect(bounds.expand(6.0)), "Main menu extends outside the native window");
+            assert!(bounds.height() < 480.0, "Git menu has become an ungrouped action list");
+        } else {
+            egui::Popup::open_id(ctx, egui::Popup::default_response_id(button));
+            ctx.request_repaint();
+        }
+    }
+
     pub(super) fn smoke_interaction(&mut self, ctx: &egui::Context) {
         let Some(destination) = std::env::var_os("GIT_WORKBENCH_CAPTURE") else {
             return;
@@ -51,6 +72,7 @@ impl Workbench {
                     }
                 })
             }) {
+                crate::startup_checkpoint("first_presented_frame");
                 assert!(image.width() >= 900 && image.height() >= 600);
                 let bright = image
                     .pixels

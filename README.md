@@ -2,7 +2,7 @@
 
 以 IDEA 的 Git 工具窗口、暂存区、Diff、日志和操作流程为参照的独立 Windows 应用。Rust 原生界面，调用系统 Git；不依赖 Codex、IntelliJ、JVM、Node 或浏览器。
 
-当前为 **0.9.4 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
+当前为 **0.9.5 开发预览版**。独立应用已可运行，功能仍在补齐和验收，**不宣称与 IDEA 全功能等同**。逐项状态见 [迁移验收](docs/desktop-parity.md)。
 
 [Windows 版本与下载](https://github.com/roolefight/git4codex/releases) · [GitHub Packages](https://github.com/users/roolefight/packages?repo_name=git4codex)
 
@@ -19,6 +19,8 @@
 也可在解压目录运行 `powershell -ExecutionPolicy Bypass -File .\install.ps1`，安装到当前用户目录并创建开始菜单快捷方式；加 `-DesktopShortcut` 可创建桌面快捷方式。不安装后台服务，不修改系统 PATH。
 
 左侧 Commit 文件树、中央 Diff、底部 Git / Log 分别可调整大小、收起。顶部切换项目，项目提交草稿分别保存。文件和目录的右键菜单可定位到资源管理器。
+
+“文件、视图、Git、帮助”与应用名称、窗口控制按钮合并在最上方的标题栏中，空白区域可拖动或双击最大化。打开、克隆和创建仓库位于“文件”；Git 操作按分支、更改、历史、远端、工作树和子模块分组，快捷键显示在菜单右侧。
 
 右下角“语言 / Language”可选择简体中文、English 或跟随系统，设置会保存。表单、菜单、提示和应用错误均提供中英文；文件路径、分支名、提交内容及 Git/托管服务原始输出保留原文。
 

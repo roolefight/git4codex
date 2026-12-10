@@ -18,6 +18,45 @@ fn perform(root: &Path, operation: Advanced) -> Result<()> {
 }
 
 #[test]
+fn snapshot_reads_branch_metadata_and_preserves_change_kinds() {
+    let repo = repository();
+    let root = repo.path();
+    let initial = snapshot(root).unwrap();
+    assert_eq!(initial.branch, "main");
+    assert!(initial.head.is_empty());
+    assert!(initial.upstream.is_empty());
+    for name in ["原有 文件.txt", "staged.txt", "working.txt", "deleted.txt"] {
+        fs::write(root.join(name), "original\n").unwrap();
+    }
+    run(root, &["add", "."]).unwrap();
+    run(root, &["commit", "-m", "fixture"]).unwrap();
+    run(root, &["config", "branch.main.remote", "."]).unwrap();
+    run(root, &["config", "branch.main.merge", "refs/heads/main"]).unwrap();
+    fs::rename(root.join("原有 文件.txt"), root.join("[新] 文件.txt")).unwrap();
+    fs::write(root.join("staged.txt"), "staged\n").unwrap();
+    run(root, &["add", "-A"]).unwrap();
+    fs::write(root.join("working.txt"), "working\n").unwrap();
+    fs::remove_file(root.join("deleted.txt")).unwrap();
+    fs::write(root.join("untracked 文件.txt"), "untracked\n").unwrap();
+    let state = snapshot(root).unwrap();
+    assert_eq!(state.upstream, "main");
+    assert_eq!(state.head, run(root, &["rev-parse", "HEAD"]).unwrap().trim());
+    let change = |name: &str| state.changes.iter().find(|change| change.path == name).unwrap();
+    assert_eq!(change("[新] 文件.txt").old.as_deref(), Some("原有 文件.txt"));
+    assert_eq!((change("[新] 文件.txt").index, change("[新] 文件.txt").work), ('R', ' '));
+    assert_eq!((change("staged.txt").index, change("staged.txt").work), ('M', ' '));
+    assert_eq!((change("working.txt").index, change("working.txt").work), (' ', 'M'));
+    assert_eq!((change("deleted.txt").index, change("deleted.txt").work), (' ', 'D'));
+    assert_eq!((change("untracked 文件.txt").index, change("untracked 文件.txt").work), ('?', '?'));
+    assert_eq!(snapshot(root).unwrap().version, state.version);
+    run(root, &["checkout", "--detach"]).unwrap();
+    let detached = snapshot(root).unwrap();
+    assert_eq!(detached.branch, "(detached HEAD)");
+    assert_eq!(detached.head, state.head);
+    assert!(detached.upstream.is_empty());
+}
+
+#[test]
 fn log_details_preserve_message_statuses_and_working_files() {
     let repo = repository();
     let root = repo.path();

@@ -174,7 +174,7 @@ pub fn run(root: &Path, args: &[&str]) -> Result<String> {
     }
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
 pub struct Change {
     pub path: String,
     pub old: Option<String>,
@@ -195,7 +195,7 @@ impl Change {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Snapshot {
     pub root: PathBuf,
     pub branch: String,
@@ -225,59 +225,80 @@ pub fn open_with_previews(directory: &Path, previews: &diff_preview::Previews) -
 }
 
 pub fn snapshot(root: &Path) -> Result<Snapshot> {
-    let raw = run(
-        root,
-        &[
-            "status",
-            "--porcelain=v1",
-            "-z",
-            "--untracked-files=all",
-            "--ignore-submodules=none",
-        ],
-    )?;
+    // Porcelain v2 returns HEAD, branch and upstream with the changed files.
+    // The remaining independent reads run in three bounded tasks; do not pay
+    // ten serial Windows process launches before the Commit panel can appear.
+    let (raw, refs, stash, remotes, paths) = thread::scope(|scope| -> Result<_> {
+        let references = scope.spawn(|| run(root, &[
+            "for-each-ref", "--format=%(refname)%09%(objectname)",
+            "refs/heads", "refs/remotes",
+        ]));
+        let auxiliary = scope.spawn(|| -> Result<_> {
+            Ok((run(root, &["stash", "list", "--format=%gd%x09%H%x09%gs"])?,
+                run(root, &["remote"])?))
+        });
+        let paths = scope.spawn(|| run(root, &[
+            "rev-parse", "--absolute-git-dir", "--git-path", "index",
+        ]));
+        let raw = run(root, &[
+            "status", "--porcelain=v2", "--branch", "--no-ahead-behind", "-z",
+            "--untracked-files=all", "--ignore-submodules=none",
+        ])?;
+        let refs = references.join().map_err(|_| "Git reference reader failed")??;
+        let (stash, remotes) = auxiliary.join().map_err(|_| "Git metadata reader failed")??;
+        let paths = paths.join().map_err(|_| "Git path reader failed")??;
+        Ok((raw, refs, stash, remotes, paths))
+    })?;
     let mut entries = raw.split('\0').filter(|s| !s.is_empty());
     let mut changes = Vec::new();
+    let mut head = String::new();
+    let mut branch = String::new();
+    let mut upstream = String::new();
     while let Some(record) = entries.next() {
-        if record.len() < 4 {
+        if let Some(value) = record.strip_prefix("# branch.oid ") {
+            head = if value == "(initial)" { String::new() } else { value.into() };
+            continue;
+        }
+        if let Some(value) = record.strip_prefix("# branch.head ") {
+            branch = if value == "(detached)" { "(detached HEAD)".into() } else { value.into() };
+            continue;
+        }
+        if let Some(value) = record.strip_prefix("# branch.upstream ") {
+            upstream = value.into();
+            continue;
+        }
+        if record.starts_with("# ") { continue; }
+        if let Some(path) = record.strip_prefix("? ") {
+            changes.push(Change { path: path.into(), old: None, index: '?', work: '?' });
+            continue;
+        }
+        let fields = match record.as_bytes().first() {
+            Some(b'1') => 9,
+            Some(b'2') => 10,
+            Some(b'u') => 11,
+            _ => return Err(tr("Git 状态格式不完整。").into()),
+        };
+        // splitn keeps spaces, tabs and newlines in the path verbatim. Renames
+        // carry their original path as the next NUL-delimited record.
+        let parts: Vec<_> = record.splitn(fields, ' ').collect();
+        if parts.len() != fields || parts[1].len() != 2 || parts[fields - 1].is_empty() {
             return Err(tr("Git 状态格式不完整。").into());
         }
-        let index = record.as_bytes()[0] as char;
-        let work = record.as_bytes()[1] as char;
-        let old = if index == 'R' || work == 'R' || index == 'C' || work == 'C' {
-            entries.next().map(str::to_owned)
-        } else {
-            None
-        };
+        let status = parts[1].replace('.', " ");
+        let old = if record.starts_with("2 ") {
+            Some(entries.next().ok_or(tr("Git 状态格式不完整。"))?.to_owned())
+        } else { None };
         changes.push(Change {
-            path: record[3..].to_owned(),
+            path: parts[fields - 1].to_owned(),
             old,
-            index,
-            work,
+            index: status.as_bytes()[0] as char,
+            work: status.as_bytes()[1] as char,
         });
     }
-    let head = run(root, &["rev-parse", "--verify", "HEAD"])
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let branch = run(root, &["symbolic-ref", "--short", "HEAD"])
-        .unwrap_or_else(|_| "(detached HEAD)".into())
-        .trim()
-        .to_owned();
-    let upstream = run(root, &["rev-parse", "--abbrev-ref", "@{upstream}"])
-        .unwrap_or_default()
-        .trim()
-        .to_owned();
-    let refs = run(
-        root,
-        &[
-            "for-each-ref",
-            "--format=%(refname)%09%(objectname)",
-            "refs/heads",
-            "refs/remotes",
-        ],
-    )?;
-    let stash = run(root, &["stash", "list", "--format=%gd%x09%H%x09%gs"])?;
-    let git_dir = run(root, &["rev-parse", "--absolute-git-dir"])?;
+    if branch.is_empty() { return Err(tr("Git 状态格式不完整。").into()); }
+    let mut paths = paths.lines();
+    let git_dir = paths.next().ok_or(tr("Git 状态格式不完整。"))?;
+    let index = paths.next().ok_or(tr("Git 状态格式不完整。"))?;
     let operation = [
         "MERGE_HEAD",
         "CHERRY_PICK_HEAD",
@@ -295,7 +316,6 @@ pub fn snapshot(root: &Path) -> Result<Snapshot> {
     }
     // Hash the index and changed files as streams. Generating binary patches here
     // would allocate in proportion to repository changes and reject large binaries.
-    let index = run(root, &["rev-parse", "--git-path", "index"])?;
     let index = root.join(index.trim());
     if index.is_file() {
         hash_file(&index, &mut hash)?;
@@ -350,7 +370,7 @@ pub fn snapshot(root: &Path) -> Result<Snapshot> {
                     .and_then(|(name, _)| name.strip_prefix("refs/heads/").map(str::to_owned))
             })
             .collect(),
-        remotes: run(root, &["remote"])?.lines().map(str::to_owned).collect(),
+        remotes: remotes.lines().map(str::to_owned).collect(),
         stashes: stash
             .lines()
             .filter_map(|s| {

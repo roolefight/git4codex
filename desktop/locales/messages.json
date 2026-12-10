@@ -2410,5 +2410,93 @@
   "正在打开资源管理器…": [
     "正在打开资源管理器…",
     "Opening File Explorer…"
+  ],
+  "File": [
+    "文件",
+    "File"
+  ],
+  "View": [
+    "视图",
+    "View"
+  ],
+  "Help": [
+    "帮助",
+    "Help"
+  ],
+  "Recent Projects": [
+    "最近项目",
+    "Recent Projects"
+  ],
+  "No Recent Projects": [
+    "暂无最近项目",
+    "No Recent Projects"
+  ],
+  "Exit": [
+    "退出",
+    "Exit"
+  ],
+  "Git Log": [
+    "Git 日志",
+    "Git Log"
+  ],
+  "Maximize Diff": [
+    "最大化差异视图",
+    "Maximize Diff"
+  ],
+  "Keyboard Shortcuts": [
+    "键盘快捷键",
+    "Keyboard Shortcuts"
+  ],
+  "About GITFROMIDEA": [
+    "关于 GITFROMIDEA",
+    "About GITFROMIDEA"
+  ],
+  "Native Git desktop application": [
+    "原生 Git 桌面应用",
+    "Native Git desktop application"
+  ],
+  "Keyboard Shortcuts List": [
+    "Ctrl+O        打开仓库\nF5            刷新\nAlt+0         显示／隐藏提交面板\nAlt+9         显示／隐藏 Git 面板\nCtrl+K        显示提交面板\nCtrl+Enter    提交\nCtrl+Shift+K  推送\nCtrl+D        最大化差异视图\nEsc           返回",
+    "Ctrl+O        Open repository\nF5            Refresh\nAlt+0         Toggle Commit panel\nAlt+9         Toggle Git panel\nCtrl+K        Show Commit panel\nCtrl+Enter    Commit\nCtrl+Shift+K  Push\nCtrl+D        Maximize Diff\nEsc           Restore layout"
+  ],
+  "Pull": [
+    "拉取",
+    "Pull"
+  ],
+  "Fast-forward Only…": [
+    "仅快进…",
+    "Fast-forward Only…"
+  ],
+  "Changes": [
+    "更改",
+    "Changes"
+  ],
+  "History": [
+    "历史",
+    "History"
+  ],
+  "Submodules": [
+    "子模块",
+    "Submodules"
+  ],
+  "Close Window": [
+    "关闭窗口",
+    "Close Window"
+  ],
+  "Restore Window": [
+    "还原窗口",
+    "Restore Window"
+  ],
+  "Maximize Window": [
+    "最大化窗口",
+    "Maximize Window"
+  ],
+  "Minimize Window": [
+    "最小化窗口",
+    "Minimize Window"
+  ],
+  "正在核对仓库，完成后可执行 Git 操作…": [
+    "正在核对仓库，完成后可执行 Git 操作…",
+    "Verifying repository; Git actions will be available when complete…"
   ]
 }

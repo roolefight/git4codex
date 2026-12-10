@@ -1,6 +1,6 @@
 [package]
 name = "gitfromidea"
-version = "0.9.4"
+version = "0.9.5"
 edition = "2024"
 license = "MIT"
 description = "A native Git desktop workbench with IDEA-style tools"

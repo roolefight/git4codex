@@ -163,6 +163,86 @@ pub fn toolbar(ui: &mut egui::Ui) {
     style.visuals.widgets.open.weak_bg_fill = Color32::from_white_alpha(0x26);
 }
 
+// Compact desktop menus: consistent row height, text inset and shortcut column.
+// MenuBar and its nested popups share this style rather than dialog buttons.
+pub fn menu_style(style: &mut egui::Style) {
+    egui::containers::menu::menu_style(style);
+    style.spacing.interact_size.y = 26.0;
+    style.spacing.button_padding = egui::vec2(10.0, 3.0);
+    style.spacing.item_spacing = egui::vec2(4.0, 2.0);
+    style.spacing.menu_margin = egui::Margin::same(6);
+    style.visuals.widgets.hovered.weak_bg_fill = Color32::from_rgb(67, 69, 74);
+    style.visuals.widgets.open.weak_bg_fill = Color32::from_rgb(67, 69, 74);
+}
+
+pub fn drag_title_bar(response: &egui::Response) {
+    if response.double_clicked() {
+        let maximized = response.ctx.input(|input| input.viewport().maximized.unwrap_or(false));
+        response.ctx.send_viewport_cmd(egui::ViewportCommand::Maximized(!maximized));
+    } else if response.drag_started_by(egui::PointerButton::Primary) {
+        response.ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
+    }
+}
+
+// The menu shares the client title bar. Keep system window actions outside
+// disabled Git controls, so loading and dialogs never trap the window.
+pub fn window_controls(ui: &mut egui::Ui) {
+    let maximized = ui.ctx().input(|input| input.viewport().maximized.unwrap_or(false));
+    toolbar(ui);
+    ui.spacing_mut().item_spacing.x = 0.0;
+    for (label, icon, command) in [
+        ("Close Window", egui::include_image!("assets/jetbrains/log_closeSmall_dark.svg"), egui::ViewportCommand::Close),
+        (if maximized { "Restore Window" } else { "Maximize Window" },
+            if maximized { egui::include_image!("assets/jetbrains/restore_dark.svg") }
+            else { egui::include_image!("assets/jetbrains/maximize_dark.svg") },
+            egui::ViewportCommand::Maximized(!maximized)),
+        ("Minimize Window", egui::include_image!("assets/jetbrains/hide_dark.svg"), egui::ViewportCommand::Minimized(true)),
+    ] {
+        ui.scope(|ui| {
+            if label == "Close Window" {
+                ui.visuals_mut().widgets.hovered.weak_bg_fill = Color32::from_rgb(196, 43, 28);
+            }
+            let response = ui.add_sized([46.0, 34.0], egui::Button::image(
+                egui::Image::new(icon).alt_text(crate::i18n::tr(label))
+                    .fit_to_exact_size(egui::vec2(16.0, 16.0)),
+            ).corner_radius(0)).on_hover_text(crate::i18n::tr(label));
+            if response.clicked() { ui.ctx().send_viewport_cmd(command); }
+        });
+    }
+}
+
+pub fn resize_window(ctx: &egui::Context) {
+    if ctx.input(|input| input.viewport().maximized.unwrap_or(false)
+        || input.viewport().fullscreen.unwrap_or(false)) { return; }
+    let rect = ctx.content_rect();
+    let edge = 5.0;
+    let corner = 10.0;
+    use egui::{CursorIcon, ResizeDirection};
+    for (direction, cursor, min, max) in [
+        (ResizeDirection::NorthWest, CursorIcon::ResizeNwSe, rect.min, rect.min + egui::vec2(corner, corner)),
+        (ResizeDirection::North, CursorIcon::ResizeVertical, rect.min + egui::vec2(corner, 0.0), rect.right_top() + egui::vec2(-corner, edge)),
+        (ResizeDirection::NorthEast, CursorIcon::ResizeNeSw, rect.right_top() - egui::vec2(corner, 0.0), rect.right_top() + egui::vec2(0.0, corner)),
+        (ResizeDirection::East, CursorIcon::ResizeHorizontal, rect.right_top() + egui::vec2(-edge, corner), rect.max - egui::vec2(0.0, corner)),
+        (ResizeDirection::SouthEast, CursorIcon::ResizeNwSe, rect.max - egui::vec2(corner, corner), rect.max),
+        (ResizeDirection::South, CursorIcon::ResizeVertical, rect.left_bottom() + egui::vec2(corner, -edge), rect.max - egui::vec2(corner, 0.0)),
+        (ResizeDirection::SouthWest, CursorIcon::ResizeNeSw, rect.left_bottom() - egui::vec2(0.0, corner), rect.left_bottom() + egui::vec2(corner, 0.0)),
+        (ResizeDirection::West, CursorIcon::ResizeHorizontal, rect.min + egui::vec2(0.0, corner), rect.left_bottom() + egui::vec2(edge, -corner)),
+    ] {
+        let area = egui::Area::new(egui::Id::new(("window-resize", direction as u8)))
+            .order(egui::Order::Foreground).movable(false).constrain(false)
+            .fixed_pos(min).show(ctx, |ui| {
+                let (_, response) = ui.allocate_exact_size(max - min, egui::Sense::click_and_drag());
+                if response.is_pointer_button_down_on()
+                    && ctx.input(|input| input.pointer.button_pressed(egui::PointerButton::Primary))
+                {
+                    ctx.send_viewport_cmd(egui::ViewportCommand::BeginResize(direction));
+                }
+                response.on_hover_cursor(cursor);
+            });
+        ctx.move_to_top(area.response.layer_id);
+    }
+}
+
 // JBUI.Toolbar: 30 px main-toolbar buttons, 20 px icons, 12 px background arc.
 // Tool-window and Diff actions use the original 16 px assets in 28 px buttons.
 pub fn toolbar_icon<'a>(image: egui::ImageSource<'a>, label: &str, main: bool) -> egui::Button<'a> {
@@ -253,6 +333,21 @@ pub fn prepare_renderer(cc: &eframe::CreationContext<'_>) {
                 visible, 0,
                 "Native window became visible before its first frame"
             );
+            let window = handle.hwnd.get() as windows_sys::Win32::Foundation::HWND;
+            let mut rect = windows_sys::Win32::Foundation::RECT::default();
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect(window, &mut rect); }
+            let hit = |x: i32, y: i32| unsafe {
+                windows_sys::Win32::UI::WindowsAndMessaging::SendMessageW(
+                    window, windows_sys::Win32::UI::WindowsAndMessaging::WM_NCHITTEST, 0,
+                    ((x as u16 as u32) | ((y as u16 as u32) << 16)) as isize,
+                )
+            };
+            assert_eq!(hit(rect.left + 30, rect.top + 17), 1, "Client title bar must receive menu clicks");
+            let style = unsafe { windows_sys::Win32::UI::WindowsAndMessaging::GetWindowLongW(
+                window, windows_sys::Win32::UI::WindowsAndMessaging::GWL_STYLE,
+            ) };
+            assert_ne!(style as u32 & windows_sys::Win32::UI::WindowsAndMessaging::WS_SIZEBOX, 0,
+                "Client resize handles require a resizable native window");
         }
         cc.egui_ctx
             .send_viewport_cmd(egui::ViewportCommand::Screenshot(egui::UserData::default()));
@@ -262,6 +357,74 @@ pub fn prepare_renderer(cc: &eframe::CreationContext<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn client_edges_start_resizing_in_all_eight_directions() {
+        use egui::ResizeDirection::*;
+        for (x, y, direction) in [
+            (1.0, 1.0, NorthWest), (200.0, 1.0, North), (399.0, 1.0, NorthEast),
+            (399.0, 100.0, East), (399.0, 199.0, SouthEast), (200.0, 199.0, South),
+            (1.0, 199.0, SouthWest), (1.0, 100.0, West),
+        ] {
+            let ctx = egui::Context::default();
+            let mut commands = Vec::new();
+            for press in [false, false, true] {
+                let position = egui::pos2(x, y);
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 200.0))),
+                    ..Default::default()
+                };
+                input.events.push(egui::Event::PointerMoved(position));
+                if press {
+                    input.events.push(egui::Event::PointerButton { pos: position,
+                        button: egui::PointerButton::Primary, pressed: true,
+                        modifiers: egui::Modifiers::NONE });
+                }
+                let output = ctx.run(input, resize_window);
+                commands.extend(output.viewport_output[&egui::ViewportId::ROOT].commands.clone());
+            }
+            assert!(commands.contains(&egui::ViewportCommand::BeginResize(direction)),
+                "Window edge did not start {direction:?}: {commands:?}");
+        }
+    }
+
+    #[test]
+    fn title_controls_emit_native_window_commands() {
+        for (x, maximized, expected) in [
+            (115.0, false, egui::ViewportCommand::Close),
+            (69.0, false, egui::ViewportCommand::Maximized(true)),
+            (69.0, true, egui::ViewportCommand::Maximized(false)),
+            (23.0, false, egui::ViewportCommand::Minimized(true)),
+        ] {
+            let ctx = egui::Context::default();
+            let mut commands = Vec::new();
+            for pressed in [None, Some(true), Some(false)] {
+                let mut input = egui::RawInput {
+                    screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(400.0, 100.0))),
+                    ..Default::default()
+                };
+                input.viewports.get_mut(&egui::ViewportId::ROOT).unwrap().maximized = Some(maximized);
+                if let Some(pressed) = pressed {
+                    let position = egui::pos2(x, 17.0);
+                    input.events.push(egui::Event::PointerMoved(position));
+                    input.events.push(egui::Event::PointerButton {
+                        pos: position, button: egui::PointerButton::Primary, pressed,
+                        modifiers: egui::Modifiers::NONE,
+                    });
+                }
+                let output = ctx.run(input, |ctx| {
+                    egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                        let mut buttons = ui.new_child(egui::UiBuilder::new()
+                            .max_rect(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(138.0, 34.0)))
+                            .layout(egui::Layout::right_to_left(egui::Align::Center)));
+                        window_controls(&mut buttons);
+                    });
+                });
+                commands.extend(output.viewport_output[&egui::ViewportId::ROOT].commands.clone());
+            }
+            assert!(commands.contains(&expected), "Window control did not send {expected:?}: {commands:?}");
+        }
+    }
 
     #[test]
     fn switching_empty_and_overflowing_tabs_keeps_panel_height() {
