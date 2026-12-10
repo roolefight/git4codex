@@ -49,6 +49,7 @@
 - 普通窗口及恢复已保存最大化窗口的首帧检查通过；这不等同于所有显卡、驱动及屏幕组合已验证。原生截图由应用自身采集，不接管浏览器或其他窗口。
 - 本机全部 58 项测试及原生 Git 变基编辑器验收通过，涵盖外部文件修改后重新读取、已暂存与工作区区分、过期请求取消和原有 Git 写入保护。
 - 六个底部标签的原生切换复验通过，面板高度保持 230 px。与整套 Git 测试并行时一次截图未在测试时限内生成，该轮不计为通过；单独复验已生成截图并完成高度检查。
+- [0.9.2 发布构建](https://github.com/roolefight/git4codex/actions/runs/48494397056)再次通过测试、构建和原生变基验收。[独立发布核验](https://github.com/roolefight/git4codex/actions/runs/48495685945)检查了四个下载文件、SHA-256 及公开 Packages 0.9.2 的仓库关联；本机安装的 EXE 已与 [0.9.2 Release](https://github.com/roolefight/git4codex/releases/tag/v0.9.2) 一致。
 
 ## 发布与资源占用
 
