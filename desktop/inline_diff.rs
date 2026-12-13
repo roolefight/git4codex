@@ -1,7 +1,7 @@
 use std::ops::Range;
 
 pub fn align_lines(left: &[&str], right: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
-    if left.len() * right.len() > 4096 {
+    if left.is_empty() || right.is_empty() || left.len() * right.len() > 4096 {
         return (0..left.len().max(right.len()))
             .map(|index| {
                 (

@@ -1,5 +1,55 @@
 use super::*;
 
+// Compute file-wide geometry once on the reader thread. Pointer motion and
+// scrolling should only lay out the lines currently on screen.
+#[derive(Default)]
+pub(super) struct DisplayRows {
+    lines: Vec<DiffRow>,
+    width: f32,
+    blocks: Vec<DiffBlock>,
+    unified: Vec<(usize, bool)>,
+    hunks: [Vec<usize>; 2],
+    pub(super) bytes: usize,
+}
+
+impl std::ops::Deref for DisplayRows {
+    type Target = [DiffRow];
+    fn deref(&self) -> &Self::Target { &self.lines }
+}
+
+impl DisplayRows {
+    pub(super) fn new(lines: Vec<DiffRow>) -> Self {
+        let mut unified = Vec::with_capacity(lines.len());
+        let mut hunks = [Vec::new(), Vec::new()];
+        let mut width = 0.0_f32;
+        let mut bytes = lines.capacity() * std::mem::size_of::<DiffRow>();
+        for (index, row) in lines.iter().enumerate() {
+            if row.kind == '@' {
+                hunks[0].push(index);
+                hunks[1].push(unified.len());
+            }
+            if row.kind == 'M' {
+                unified.push((index, true));
+            }
+            unified.push((index, matches!(row.kind, '-' | '@' | 'F')));
+            for (_, text) in [&row.left, &row.right].into_iter().flatten() {
+                bytes += text.capacity();
+                let length = if text.is_ascii() {
+                    text.len() as f32 * 8.4
+                } else {
+                    text.chars().map(|c| if c.is_ascii() { 8.4 } else { 14.0 }).sum::<f32>()
+                };
+                width = width.max(86.0 + length);
+            }
+        }
+        let blocks = change_blocks(&lines);
+        bytes += blocks.capacity() * std::mem::size_of::<DiffBlock>()
+            + unified.capacity() * std::mem::size_of::<(usize, bool)>()
+            + (hunks[0].capacity() + hunks[1].capacity()) * std::mem::size_of::<usize>();
+        Self { lines, width, blocks, unified, hunks, bytes }
+    }
+}
+
 struct DiffBlock {
     rows: std::ops::Range<usize>,
     left: std::ops::Range<usize>,
@@ -72,14 +122,14 @@ impl Workbench {
         }
     }
     pub(super) fn diff_content(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
+        let wait = Duration::from_millis(150).saturating_sub(self.diff_requested.elapsed());
+        if self.diff_loading && !wait.is_zero() {
+            ctx.request_repaint_after(wait);
+        }
         ui.horizontal(|ui| {
             crate::appearance::toolbar(ui);
-            ui.set_height(40.0);
+            ui.set_height(41.0);
             ui.add_space(10.0);
-            if self.diff_loading && !self.rows.is_empty() {
-                ui.add(egui::Spinner::new().size(14.0))
-                    .on_hover_text(tr("正在更新文件差异…"));
-            }
             ui.allocate_ui_with_layout(
                 egui::vec2((ui.available_width() - 280.0).max(30.0), 28.0),
                 egui::Layout::left_to_right(egui::Align::Center),
@@ -134,25 +184,22 @@ impl Workbench {
                     ui.selectable_value(&mut self.unified, false, tr("Side-by-side"));
                     ui.selectable_value(&mut self.unified, true, tr("Unified"));
                 });
+                if self.diff_loading && !self.rows.is_empty() && wait.is_zero() {
+                    ui.add(egui::Spinner::new().size(14.0)).on_hover_text(tr("正在更新文件差异…"));
+                }
             });
         });
-        ui.separator();
+        ui.painter().hline(
+            ui.max_rect().x_range(),
+            ui.cursor().top() - ui.spacing().item_spacing.y,
+            egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
+        );
         let staged = self.selected.as_ref().is_some_and(|(_, s, _)| *s);
         let historical = self.selected.as_ref().is_some_and(|(_, _, c)| c.is_some());
         let mut stage_selection = false;
-        let hunks: Vec<_> = if self.unified {
-            self.unified_indices
-                .iter()
-                .enumerate()
-                .filter_map(|(display, (i, _))| (self.rows[*i].kind == '@').then_some(display))
-                .collect()
-        } else {
-            self.rows
-                .iter()
-                .enumerate()
-                .filter_map(|(i, r)| (r.kind == '@').then_some(i))
-                .collect()
-        };
+        let rows = self.rows.clone();
+        let hunks = &rows.hunks[usize::from(self.unified)];
+        self.difference = self.difference.min(hunks.len().saturating_sub(1));
         ui.horizontal(|ui| {
             crate::appearance::toolbar(ui);
             ui.set_height(32.0);
@@ -213,7 +260,14 @@ impl Workbench {
                 }
             }
         });
+        if self.conflict.is_some() {
+            self.conflict_panel(ui);
+            return;
+        }
         if (self.diff_loading || self.busy) && self.rows.is_empty() {
+            if self.diff_loading && !wait.is_zero() {
+                return;
+            }
             ui.vertical_centered(|ui| {
                 ui.add_space(40.0);
                 ui.spinner();
@@ -223,10 +277,6 @@ impl Workbench {
                     &self.message
                 }));
             });
-            return;
-        }
-        if self.conflict.is_some() {
-            self.conflict_panel(ui);
             return;
         }
         if self.rows.is_empty() {
@@ -244,12 +294,12 @@ impl Workbench {
             return;
         }
         let base_offset = self.diff_vertical;
-        let blocks = change_blocks(&self.rows);
+        let blocks = &rows.blocks;
         let mut action = None;
         let mut comment_line = None;
         if self.unified {
             let (offset, hunk, line) =
-                self.diff_column(ui, None, base_offset, staged, historical, &blocks);
+                self.diff_column(ui, None, base_offset, staged, historical, blocks);
             self.diff_vertical = offset;
             action = hunk;
             comment_line = line;
@@ -314,7 +364,7 @@ impl Workbench {
                     base_offset,
                     staged,
                     historical,
-                    &blocks,
+                    blocks,
                 );
                 if (offset - base_offset).abs() > 0.1 {
                     self.diff_vertical = offset;
@@ -330,13 +380,12 @@ impl Workbench {
                 .painter()
                 .with_clip_rect(divider.intersect(ui.clip_rect()));
             painter.rect_filled(divider, 0.0, Color32::from_rgb(37, 38, 42));
-            for block in &blocks {
+            let first_visible = blocks.partition_point(|block| {
+                rows_top + block.rows.end as f32 * 24.0 - self.diff_vertical < divider.top()
+            });
+            for block in &blocks[first_visible..] {
                 let position = |line: usize| rows_top + line as f32 * 24.0 - self.diff_vertical;
-                if position(block.rows.end) < divider.top()
-                    || position(block.rows.start) > divider.bottom()
-                {
-                    continue;
-                }
+                if position(block.rows.start) > divider.bottom() { break; }
                 let (a, b) = (position(block.left.start), position(block.left.end));
                 let (c, d) = (position(block.right.start), position(block.right.end));
                 let fill = match block.kind {
@@ -424,21 +473,10 @@ impl Workbench {
         blocks: &[DiffBlock],
     ) -> (f32, Option<usize>, Option<u32>) {
         let viewport_width = ui.available_width();
-        let width = self
-            .rows
-            .iter()
-            .flat_map(|r| [&r.left, &r.right])
-            .flatten()
-            .map(|(_, s)| {
-                86.0 + s
-                    .chars()
-                    .map(|c| if c.is_ascii() { 8.4 } else { 14.0 })
-                    .sum::<f32>()
-            })
-            .fold(viewport_width, f32::max);
+        let width = self.rows.width.max(viewport_width);
         ui.spacing_mut().item_spacing.y = 0.0;
         let count = if side.is_none() {
-            self.unified_indices.len()
+            self.rows.unified.len()
         } else {
             self.rows.len()
         };
@@ -457,7 +495,7 @@ impl Workbench {
                 for display in range {
                     let (index, left) = side
                         .map(|left| (display, left))
-                        .unwrap_or_else(|| self.unified_indices[display]);
+                        .unwrap_or_else(|| self.rows.unified[display]);
                     let row = &self.rows[index];
                     let (rect, response) =
                         ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
@@ -491,6 +529,9 @@ impl Workbench {
                                     ui.new_child(egui::UiBuilder::new().max_rect(button));
                                 control.spacing_mut().interact_size.y = 20.0;
                                 control.spacing_mut().button_padding.y = 2.0;
+                                if self.diff_loading || self.busy {
+                                    control.disable();
+                                }
                                 if control
                                     .put(
                                         button,
@@ -514,7 +555,8 @@ impl Workbench {
                         }
                         continue;
                     }
-                    let block = blocks.iter().find(|block| block.rows.contains(&index));
+                    let block = blocks.get(blocks.partition_point(|b| b.rows.end <= index))
+                        .filter(|b| b.rows.contains(&index));
                     let line = if left { &row.left } else { &row.right };
                     let color = match (block.map(|b| b.kind), side, left, line.is_some()) {
                         (Some('M'), Some(_), _, true) => Color32::from_rgb(40, 53, 65),
@@ -537,18 +579,18 @@ impl Workbench {
                             Color32::from_rgb(111, 115, 122),
                         );
                     }
-                    if !historical && !self.diff_loading && line.is_some() {
+                    // Preview choices are local. Writes stay disabled until
+                    // verification, and a different patch clears the choices.
+                    if !historical && line.is_some() {
                         if let Some(block) = block {
                             let block_control = index == block.rows.start
                                 && (side.is_none() || !left || block.right.is_empty());
                             let hit = egui::Rect::from_min_size(gutter.min, egui::vec2(24.0, 24.0));
                             let hovered = ui.rect_contains_pointer(gutter);
                             let selected = self.diff_selected.contains(&index);
-                            let selected_count = block
-                                .rows
-                                .clone()
-                                .filter(|i| self.diff_selected.contains(i))
-                                .count();
+                            let selected_count = if block_control || selected {
+                                self.diff_selected.range(block.rows.clone()).count()
+                            } else { 0 };
                             let primary_side = side.is_none() || !left || block.right.is_empty();
                             if block_control
                                 || hovered

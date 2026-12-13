@@ -68,7 +68,8 @@ impl Workbench {
                                     [120.0, 20.0],
                                     egui::Label::new(&line.author).truncate(),
                                 );
-                                ui.monospace(format!("{:>5}  {}", line.line, line.text));
+                                let code = RichText::new(format!("{:>5}  {}", line.line, line.text)).monospace();
+                                ui.add(egui::Label::new(code).selectable(true));
                             });
                         }
                     });

@@ -1,26 +1,30 @@
+use super::diff_ui::DisplayRows;
 use super::*;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 pub(super) enum Source {
     File(PathBuf, String, bool, Option<String>),
-    Patch(String, String),
+    Untracked(PathBuf, String),
+    Patch(String),
 }
 
 pub(super) enum Loaded {
-    Preview(String, Arc<Vec<DiffRow>>),
-    Text(String, Arc<Vec<DiffRow>>),
-    Highlighted(Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>),
+    Preview(String, Arc<DisplayRows>),
+    Text(String, Arc<DisplayRows>),
+    Highlighted(Arc<DisplayRows>, Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>),
 }
 
 pub(super) struct Cached {
     pub root: PathBuf,
     pub selection: (String, bool, Option<String>),
     pub patch: String,
-    pub rows: Arc<Vec<DiffRow>>,
+    pub rows: Arc<DisplayRows>,
     pub highlighted: Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>,
     pub bytes: usize,
 }
+
+type HighlightRequest = (u64, String, Arc<DisplayRows>);
 
 // A single, replaceable request: clicking through files never queues obsolete
 // diffs behind repository refreshes or remote operations.
@@ -29,8 +33,10 @@ pub(super) struct Loader {
     pending: Arc<Mutex<Option<(u64, Source)>>>,
     generation: Arc<AtomicU64>,
     wake: mpsc::SyncSender<()>,
-    preview_pending: Arc<Mutex<Option<(u64, PathBuf, String, bool)>>>,
+    preview_pending: Arc<Mutex<Option<(u64, Source)>>>,
     preview_wake: mpsc::SyncSender<()>,
+    highlights: Arc<Mutex<Option<HighlightRequest>>>,
+    highlight_wake: mpsc::SyncSender<()>,
     pub receive: mpsc::Receiver<(u64, git::Result<Loaded>)>,
 }
 
@@ -42,7 +48,7 @@ impl Loader {
         let (results, receive) = mpsc::channel();
         let previews = Arc::new(git::diff_preview::Previews::new());
         let prepared = previews.clone();
-        let preview_pending = Arc::new(Mutex::new(None::<(u64, PathBuf, String, bool)>));
+        let preview_pending = Arc::new(Mutex::new(None::<(u64, Source)>));
         let (preview_wake, preview_requests) = mpsc::sync_channel(1);
         let (preview_jobs, preview_generation) = (preview_pending.clone(), generation.clone());
         let (preview_results, preview_context) = (results.clone(), context.clone());
@@ -50,15 +56,18 @@ impl Loader {
         // must remain independent even while an obsolete Git process starts.
         std::thread::spawn(move || {
             while preview_requests.recv().is_ok() {
-                let Some((id, root, file, staged)) = preview_jobs.lock().unwrap().take() else {
+                let Some((id, source)) = preview_jobs.lock().unwrap().take() else {
                     continue;
                 };
                 if preview_generation.load(Ordering::Relaxed) != id {
                     continue;
                 }
-                let Some(patch) = prepared.get(&root, &file, staged) else {
-                    continue;
+                let patch = match source {
+                    Source::Untracked(root, file) => git::untracked_preview(&root, &file).ok(),
+                    Source::File(root, file, staged, None) => prepared.get(&root, &file, staged),
+                    _ => None,
                 };
+                let Some(patch) = patch else { continue };
                 let (patch, rows) = prepare(patch);
                 if preview_generation.load(Ordering::Relaxed) != id {
                     continue;
@@ -72,7 +81,7 @@ impl Loader {
                 preview_context.request_repaint();
             }
         });
-        let highlights = Arc::new(Mutex::new(None::<(u64, String, Arc<Vec<DiffRow>>)>));
+        let highlights = Arc::new(Mutex::new(None::<HighlightRequest>));
         let (highlight_wake, highlight_requests) = mpsc::sync_channel(1);
         let (highlight_pending, highlight_generation) = (highlights.clone(), generation.clone());
         let (highlight_results, highlight_context) = (results.clone(), context.clone());
@@ -101,7 +110,7 @@ impl Loader {
                         continue;
                     }
                     if highlight_results
-                        .send((id, Ok(Loaded::Highlighted(Arc::new(lines)))))
+                        .send((id, Ok(Loaded::Highlighted(rows, Arc::new(lines)))))
                         .is_err()
                     {
                         break;
@@ -118,18 +127,14 @@ impl Loader {
                     continue;
                 };
                 let cancelled = || current.load(Ordering::Relaxed) != id;
-                let (file, result) = match source {
-                    Source::File(root, file, staged, commit) => {
-                        let result = git::diff_cancellable(
-                            &root,
-                            &file,
-                            staged,
-                            commit.as_deref(),
-                            &cancelled,
-                        );
-                        (file, result)
+                let result = match source {
+                    Source::Untracked(root, file) => {
+                        git::verify_untracked(&root, &file, &cancelled)
                     }
-                    Source::Patch(file, patch) => (file, Ok(patch)),
+                    Source::File(root, file, staged, commit) => {
+                        git::diff_cancellable(&root, &file, staged, commit.as_deref(), &cancelled)
+                    }
+                    Source::Patch(patch) => Ok(patch),
                 };
                 if cancelled() {
                     continue;
@@ -147,23 +152,20 @@ impl Loader {
                     continue;
                 }
                 if results
-                    .send((id, Ok(Loaded::Text(patch, rows.clone()))))
+                    .send((id, Ok(Loaded::Text(patch, rows))))
                     .is_err()
                 {
                     break;
                 }
                 context.request_repaint();
-                if rows.is_empty() {
-                    continue;
-                }
-                *highlights.lock().unwrap() = Some((id, file, rows));
-                let _ = highlight_wake.try_send(());
             }
         });
         Self {
             previews,
             preview_pending,
             preview_wake,
+            highlights,
+            highlight_wake,
             pending,
             generation,
             wake,
@@ -175,15 +177,27 @@ impl Loader {
         let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         self.pending.lock().unwrap().take();
         self.preview_pending.lock().unwrap().take();
+        self.highlights.lock().unwrap().take();
         id
+    }
+
+    // Color the rows actually accepted for display. A preview can arrive
+    // before Git, or after it, and may differ from the verified patch.
+    pub fn highlight(&self, id: u64, file: &str, rows: &Arc<DisplayRows>) {
+        if rows.is_empty() || self.generation.load(Ordering::Relaxed) != id {
+            return;
+        }
+        *self.highlights.lock().unwrap() = Some((id, file.into(), rows.clone()));
+        let _ = self.highlight_wake.try_send(());
     }
 
     pub fn request(&self, source: Source) -> u64 {
         let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
         *self.preview_pending.lock().unwrap() = match &source {
             Source::File(root, file, staged, None) => {
-                Some((id, root.clone(), file.clone(), *staged))
+                Some((id, Source::File(root.clone(), file.clone(), *staged, None)))
             }
+            Source::Untracked(root, file) => Some((id, Source::Untracked(root.clone(), file.clone()))),
             _ => None,
         };
         let _ = self.preview_wake.try_send(());
@@ -193,14 +207,14 @@ impl Loader {
     }
 }
 
-fn prepare(patch: String) -> (String, Arc<Vec<DiffRow>>) {
+fn prepare(patch: String) -> (String, Arc<DisplayRows>) {
     let oversized = patch.len() > 2 * 1024 * 1024
         || patch.lines().count() > 20_000
         || patch.lines().any(|line| line.chars().count() > 2_000);
     if oversized {
         return (tr("此 Diff 超过文本预览上限（2 MiB、20,000 行或单行 2,000 字符）。可按整文件操作，或在资源管理器中打开查看。没有显示被截断的代码。").into(), Arc::default());
     }
-    let rows = Arc::new(diff_rows(&patch));
+    let rows = Arc::new(DisplayRows::new(diff_rows(&patch)));
     (patch, rows)
 }
 
@@ -263,8 +277,9 @@ mod tests {
                         if rows.is_empty() {
                             break;
                         }
+                        loader.highlight(id, file, &rows);
                     }
-                    Loaded::Highlighted(_) => break,
+                    Loaded::Highlighted(..) => break,
                 }
             }
             samples.push(serde_json::json!({"file":file,"rows":line_count,"preview_ms":preview_ms,"text_ms":text_ms,"highlight_ms":started.elapsed().as_secs_f64()*1000.0-text_ms}));
@@ -279,12 +294,10 @@ mod tests {
         let loader = Loader::new(egui::Context::default());
         for index in 0..100 {
             loader.request(Source::Patch(
-                "old.ts".into(),
                 format!("@@ -1 +1 @@\n-old\n+{index}\n"),
             ));
         }
         let id = loader.request(Source::Patch(
-            "current.ts".into(),
             "@@ -1 +1 @@\n-old\n+const selected = true;\n".into(),
         ));
         let mut text_seen = false;
@@ -298,9 +311,10 @@ mod tests {
                 Loaded::Text(patch, rows) => {
                     assert!(patch.contains("selected = true"));
                     assert!(!rows.is_empty());
+                    loader.highlight(id, "current.ts", &rows);
                     text_seen = true;
                 }
-                Loaded::Highlighted(lines) => {
+                Loaded::Highlighted(_, lines) => {
                     assert!(text_seen);
                     assert!(!lines.is_empty());
                     break;
@@ -308,6 +322,25 @@ mod tests {
             }
         }
         assert_ne!(loader.cancel(), id);
+    }
+
+    #[test]
+    fn preview_highlighting_is_bound_to_the_rows_that_requested_it() {
+        let loader = Loader::new(egui::Context::default());
+        let id = loader.cancel();
+        let (_, preview) = prepare("@@ -1 +1 @@\n-old\n+const x = 1;\n".into());
+        let (_, verified) = prepare("@@ -1 +1 @@\n-old\n+const x = 2;\n".into());
+        // No Git result is needed to color the visible preview.
+        loader.highlight(id, "sample.ts", &preview);
+        let (generation, reply) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        let Loaded::Highlighted(rows, lines) = reply.unwrap() else { panic!("Expected highlights") };
+        assert_eq!(generation, id);
+        assert!(Arc::ptr_eq(&rows, &preview));
+        assert!(!Arc::ptr_eq(&rows, &verified));
+        assert!(!lines.is_empty());
+        loader.cancel();
+        loader.highlight(id, "sample.ts", &preview);
+        assert!(loader.highlights.lock().unwrap().is_none());
     }
 
     #[test]

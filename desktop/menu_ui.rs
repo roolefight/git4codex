@@ -371,17 +371,11 @@ impl Workbench {
         }
     }
 
-    fn show_git_tab(&mut self, tab: usize) {
+    pub(super) fn show_git_tab(&mut self, tab: usize) {
         self.log_tab = tab;
         self.log_visible = true;
         self.focused_diff = false;
         self.focused_tool = Some("git");
-        if let Some(root) = self.root() {
-            match tab {
-                3 => self.submit(Job::Trees(root), tr("正在更新 Worktrees…")),
-                5 => self.submit(Job::Shelves(root), tr("正在读取 Shelf…")),
-                _ => {}
-            }
-        }
+        self.pending_tab_read = matches!(tab, 3 | 5);
     }
 }

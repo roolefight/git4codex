@@ -59,7 +59,7 @@ impl Workbench {
                 egui::ScrollArea::vertical().id_salt("push-commits").min_scrolled_height(list_height).max_height(list_height).show(&mut columns[0], |ui| {
                     if preview.commits.is_empty() { ui.label(tr("没有待推送的提交。")); }
                     for commit in &preview.commits {
-                        if ui.add_enabled(!self.busy, egui::Button::selectable(self.log_commit == commit.hash, format!("{}  {}", &commit.hash[..8], commit.subject))).clicked() {
+                        if ui.add_enabled(!self.busy, egui::Button::selectable(self.push_commit == commit.hash, format!("{}  {}", &commit.hash[..8], commit.subject))).clicked() {
                             if let Some(root) = self.root() { self.log_files.clear(); self.submit(Job::Files(root, commit.hash.clone()), tr("正在读取待推送提交的文件…")); }
                         }
                     }
@@ -75,7 +75,7 @@ impl Workbench {
                         });
                     }
                 });
-                if let Some(file) = file { self.select(file, false, Some(self.log_commit.clone())); self.diff_window = true; }
+                if let Some(file) = file { self.select(file, false, Some(self.push_commit.clone())); self.diff_window = true; }
             });
             ui.separator();
             ui.add_enabled_ui(!self.busy && self.confirmation.is_none(), |ui| {

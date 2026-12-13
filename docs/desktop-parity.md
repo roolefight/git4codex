@@ -81,6 +81,12 @@
 - 同一实际仓库 24 个文件，后台内容可用中位耗时约 400 ms → 0.34 ms（批量预览已就绪）；此数据不包含原生窗口绘制，Git 校验仍在后台执行。可通过发布说明中的只读基准命令复测。
 - 仓库打开时即开始准备预览，显示不再排在旧 Git 进程启动之后。最终原生窗口 12 次切换（含首次查看）：中位 31 ms，最大 87 ms，应用进程峰值工作集 159 MiB。64 项回归、后续 8 项 Diff 定向回归、1080×720 窄窗口及原生 Git 编辑器检查通过。
 
+## 0.9.6 文件树及日志交互
+
+- 对照 [GitStageTree.kt](https://github.com/JetBrains/intellij-community/blob/f897bfcc921dab4d21563c9874e81ef2cddf6069/plugins/git4idea/src/git4idea/index/ui/GitStageTree.kt) 的悬停操作和双击展开逻辑。按 ManyIslandsDark 的 24 px 树行高、选中与失焦配色绘制可见行。搜索结果、目录折叠和跨屏多选使用同一份可见文件顺序。
+- 对照 [VcsLogGraphTable.java](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/platform/vcs-log/impl/src/com/intellij/vcs/log/ui/table/VcsLogGraphTable.java) 的行选中与焦点处理。原生实现保留提交详情文本复制，普通行文字由整行接收点击。未移植 Swing 表格编辑器或图节点跳转。
+- `scripts/desktop-smoke.ps1 -View FileSwitch -ExtraFiles 3000` 在临时仓库中执行 12 次连续切换，覆盖状态刷新、首次预览、缓存及旧请求失效。分别记录内容首次出现在应用渲染帧中的时间和单文件 Git 核对时间。程序内计时未包含鼠标硬件或显示器延迟。
+
 ## 完整目标尚需完成
 
 1. 非暂存模式 Changelists、普通三版本 Diff、忽略规则管理、部分回滚。

@@ -38,6 +38,9 @@ pub fn install(ctx: &egui::Context) {
     visuals.widgets.active.weak_bg_fill = visuals.widgets.active.bg_fill;
     visuals.widgets.active.bg_stroke = Stroke::new(1.0, Color32::from_rgb(53, 116, 240));
     style.visuals = visuals;
+    // Tree rows, table cells and toolbar captions belong to their parent
+    // controls. A selectable Label would claim both clicks and drag gestures.
+    style.interaction.selectable_labels = false;
     style.spacing.item_spacing = egui::vec2(8.0, 6.0);
     style.spacing.button_padding = egui::vec2(10.0, 5.0);
     style.spacing.interact_size = egui::vec2(32.0, 28.0);
@@ -61,6 +64,15 @@ pub fn install(ctx: &egui::Context) {
         .text_styles
         .insert(egui::TextStyle::Monospace, FontId::monospace(14.0));
     ctx.set_style(style);
+}
+
+// ManyIslandsDark selection-bg-active / selection-bg-inactive.
+pub fn selection_color(focused: bool) -> Color32 {
+    if focused {
+        Color32::from_rgb(42, 67, 113)
+    } else {
+        Color32::from_rgb(51, 53, 59)
+    }
 }
 
 // IslandsTabPainter: 4 px horizontal inset, 28 px selected surface inside

@@ -57,6 +57,42 @@ fn snapshot_reads_branch_metadata_and_preserves_change_kinds() {
 }
 
 #[test]
+fn untracked_preview_is_rechecked_when_the_file_becomes_tracked() {
+    let repo = repository();
+    let root = repo.path();
+    let file = "新建 [file].rs";
+    fs::write(root.join(file), "base\n").unwrap();
+    let checked = || verify_untracked(root, file, &|| false).unwrap();
+    assert_eq!(checked(), untracked_preview(root, file).unwrap());
+    run(root, &["add", "--", file]).unwrap();
+    assert_eq!(checked(), "");
+    fs::write(root.join(file), "modified\n").unwrap();
+    let patch = checked();
+    assert!(patch.contains("-base\n+modified"));
+    assert!(verify_untracked(root, "../outside.rs", &|| false).is_err());
+}
+
+#[test]
+fn log_details_follow_the_first_parent_and_accept_empty_commits() {
+    let repo = repository();
+    let root = repo.path();
+    let details = || {
+        let head = run(root, &["rev-parse", "HEAD"]).unwrap();
+        commit_details(root, head.trim()).unwrap()
+    };
+    commit(root, "base.txt", "base\n");
+    assert_eq!(details().files, [("base.txt".to_owned(), 'A')]);
+    run(root, &["commit", "--allow-empty", "-m", "empty"]).unwrap();
+    assert!(details().files.is_empty());
+    run(root, &["switch", "-c", "topic"]).unwrap();
+    commit(root, "topic.txt", "topic\n");
+    run(root, &["switch", "main"]).unwrap();
+    commit(root, "main.txt", "main\n");
+    run(root, &["merge", "--no-edit", "topic"]).unwrap();
+    assert_eq!(details().files, [("topic.txt".to_owned(), 'A')]);
+}
+
+#[test]
 fn log_details_preserve_message_statuses_and_working_files() {
     let repo = repository();
     let root = repo.path();

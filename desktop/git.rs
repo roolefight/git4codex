@@ -320,9 +320,10 @@ pub fn snapshot(root: &Path) -> Result<Snapshot> {
     if index.is_file() {
         hash_file(&index, &mut hash)?;
     }
+    let canonical_root = fs::canonicalize(root).map_err(|e| e.to_string())?;
     for change in &changes {
         hash.update(change.path.as_bytes());
-        let file = checked_path(root, &change.path)?;
+        let file = checked_path_in(root, &canonical_root, &change.path)?;
         let metadata = match fs::symlink_metadata(&file) {
             Ok(value) => value,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
@@ -395,6 +396,11 @@ fn hash_file(file: &Path, hash: &mut Sha256) -> Result<()> {
 }
 
 pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
+    let canonical = fs::canonicalize(root).map_err(|e| e.to_string())?;
+    checked_path_in(root, &canonical, relative)
+}
+
+fn checked_path_in(root: &Path, canonical: &Path, relative: &str) -> Result<PathBuf> {
     if relative.is_empty()
         || relative.contains(['\0', ':'])
         || relative.starts_with(['/', '\\'])
@@ -404,14 +410,13 @@ pub fn checked_path(root: &Path, relative: &str) -> Result<PathBuf> {
     {
         return Err(tr("路径必须位于当前仓库内。").into());
     }
-    let canonical = fs::canonicalize(root).map_err(|e| e.to_string())?;
     let target = root.join(relative);
     let mut parent = target.parent();
     while let Some(directory) = parent {
         if directory.exists() {
             if !fs::canonicalize(directory)
                 .map_err(|e| e.to_string())?
-                .starts_with(&canonical)
+                .starts_with(canonical)
             {
                 return Err(tr("目录链接指向仓库外。").into());
             }
@@ -532,53 +537,50 @@ pub struct CommitDetails {
     pub files: Vec<(String, char)>,
 }
 
+#[cfg(test)]
 pub fn commit_details(root: &Path, commit: &str) -> Result<CommitDetails> {
+    commit_details_cancellable(root, commit, &|| false)
+}
+
+pub fn commit_details_cancellable(
+    root: &Path,
+    commit: &str,
+    cancelled: &dyn Fn() -> bool,
+) -> Result<CommitDetails> {
     oid(commit)?;
-    let metadata = run(
+    // Use the same first parent as the historical Diff and keep filenames NUL
+    // delimited. A single show avoids starting two Git processes per click.
+    let (success, bytes) = output_cancellable(
         root,
         &[
-            "show",
-            "-s",
-            "--format=%an%x00%ae%x00%aI%x00%B",
-            commit,
-            "--",
+            "show", "--no-ext-diff", "--no-textconv", "--no-renames", "--no-notes",
+            "--no-show-signature",
+            "--diff-merges=first-parent", "--format=%an%x00%ae%x00%aI%x00%B",
+            "--name-status", "-z", commit, "--",
         ],
+        None,
+        cancelled,
     )?;
-    let mut fields = metadata.splitn(4, '\0');
+    let output = String::from_utf8(bytes)
+        .map_err(|_| tr("路径或 Git 输出不是 UTF-8，未执行后续操作。"))?;
+    if !success {
+        return Err(output.trim().to_owned());
+    }
+    let mut fields = output.splitn(5, '\0');
     let author = fields.next().unwrap_or_default().to_owned();
     let email = fields.next().unwrap_or_default().to_owned();
     let date = fields.next().unwrap_or_default().to_owned();
-    let message = fields.next().unwrap_or_default().trim_end().to_owned();
-    let changes = run(
-        root,
-        &[
-            "diff-tree",
-            "-m",
-            "--first-parent",
-            "--root",
-            "--no-commit-id",
-            "--name-status",
-            "--no-renames",
-            "-r",
-            "-z",
-            commit,
-            "--",
-        ],
-    )?;
-    let names: Vec<_> = changes.split_terminator('\0').collect();
-    let files = names
-        .chunks_exact(2)
-        .map(|entry| (entry[1].to_owned(), entry[0].chars().next().unwrap_or('M')))
-        .collect();
-    Ok(CommitDetails {
-        message,
-        author,
-        email,
-        date,
-        files,
-    })
+    let message = fields.next().ok_or(tr("Git 状态格式不完整。"))?.trim_end().to_owned();
+    let changes = fields.next().unwrap_or_default().trim_start_matches(['\r', '\n']);
+    let mut names = changes.split_terminator('\0');
+    let mut files = Vec::new();
+    while let Some(status) = names.next() {
+        let path = names.next().ok_or(tr("Git 状态格式不完整。"))?;
+        let kind = status.chars().next().ok_or(tr("Git 状态格式不完整。"))?;
+        files.push((path.to_owned(), kind));
+    }
+    Ok(CommitDetails { message, author, email, date, files })
 }
-
 pub fn commit_files(root: &Path, commit: &str) -> Result<Vec<String>> {
     oid(commit)?;
     Ok(run(
@@ -669,14 +671,42 @@ pub fn diff_cancellable(
     if run(root, &["ls-files", "--error-unmatch", "--", file]).is_ok() {
         return Ok(String::new());
     }
+    untracked_preview(root, file)
+}
+
+pub fn verify_untracked(root: &Path, file: &str, cancelled: &dyn Fn() -> bool) -> Result<String> {
+    checked_path(root, file)?;
+    // A file may have been staged or edited externally since the snapshot.
+    // Only skip the empty diff process if Git confirms this exact path.
+    let (success, bytes) = output_cancellable(
+        root,
+        &["ls-files", "--others", "--exclude-standard", "-z", "--", file],
+        None,
+        cancelled,
+    )?;
+    if success && bytes.strip_suffix(&[0]) == Some(file.as_bytes()) {
+        return untracked_preview(root, file);
+    }
+    diff_cancellable(root, file, false, None, cancelled)
+}
+
+// Called only on background readers. A direct preview of a known untracked
+// file is read-only until the individual Git query confirms its status.
+pub fn untracked_preview(root: &Path, file: &str) -> Result<String> {
+    let target = checked_path(root, file)?;
     let metadata = fs::symlink_metadata(&target).map_err(|e| e.to_string())?;
     if metadata.file_type().is_symlink() {
         return Ok(tr("符号链接；请按整文件暂存。").into());
     }
-    if metadata.len() > 2 * 1024 * 1024 {
+    if !metadata.is_file() || metadata.len() > 2 * 1024 * 1024 {
         return Ok(tr("文件超过 2 MiB；已禁用文本预览，可按整文件暂存。").into());
     }
-    let bytes = fs::read(target).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::with_capacity(metadata.len() as usize);
+    fs::File::open(target).and_then(|file| file.take(2 * 1024 * 1024 + 1).read_to_end(&mut bytes))
+        .map_err(|e| e.to_string())?;
+    if bytes.len() > 2 * 1024 * 1024 {
+        return Ok(tr("文件超过 2 MiB；已禁用文本预览，可按整文件暂存。").into());
+    }
     if bytes.contains(&0) {
         return Ok(tr("Binary file — 二进制文件").into());
     }

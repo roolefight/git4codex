@@ -4,12 +4,16 @@ pub(super) struct State {
     pub details: Option<git::CommitDetails>,
     pub tree: Tree,
     pub loading: bool,
+    recent: VecDeque<(String, git::CommitDetails)>,
+    branch_trees: Option<[Tree; 2]>,
+    branch_version: String,
     branch_filter: String,
     show_details: bool,
     group_files: bool,
     show_hash: bool,
     expand_files: Option<bool>,
     filter_pending: bool,
+    text_changed: bool,
     filter_popup_open: bool,
     open_tabs: BTreeSet<usize>,
 }
@@ -20,12 +24,16 @@ impl Default for State {
             details: None,
             tree: Tree::default(),
             loading: false,
+            recent: VecDeque::new(),
+            branch_trees: None,
+            branch_version: String::new(),
             branch_filter: String::new(),
             show_details: true,
             group_files: true,
             show_hash: false,
             expand_files: None,
             filter_pending: false,
+            text_changed: false,
             filter_popup_open: false,
             open_tabs: BTreeSet::from([0, 3]),
         }
@@ -314,14 +322,10 @@ impl Workbench {
         });
         if let Some(index) = activate {
             self.log_view.open_tabs.insert(index);
-            self.log_tab = index;
             self.focused_tool = Some("git");
-            if let Some(root) = self.root() {
-                if index == 5 {
-                    self.submit(Job::Shelves(root), tr("正在读取 Shelf…"));
-                } else if index == 3 {
-                    self.submit(Job::Trees(root), tr("正在读取 Worktree…"));
-                }
+            if index != self.log_tab {
+                self.show_git_tab(index);
+                ui.ctx().request_repaint();
             }
         }
     }
@@ -339,6 +343,7 @@ impl Workbench {
         if self.log_view.filter_pending && !self.log_view.filter_popup_open && !self.busy {
             if let Some(root) = self.root() {
                 self.log_view.filter_pending = false;
+                self.log_view.text_changed = false;
                 self.submit(
                     Job::History(root, self.log_ref.clone(), 0, self.log_filter.clone()),
                     tr("正在筛选日志…"),
@@ -364,21 +369,6 @@ impl Workbench {
     }
 
     fn log_branches(&mut self, ui: &mut egui::Ui) {
-        let filter = self.log_view.branch_filter.to_lowercase();
-        let mut local = Tree::default();
-        let mut remote = Tree::default();
-        if let Some(state) = &self.state {
-            for name in &state.branches {
-                if !name.to_lowercase().contains(&filter) {
-                    continue;
-                }
-                if state.local_branches.contains(name) {
-                    local.insert(name, name, 'L');
-                } else {
-                    remote.insert(name, name, 'R');
-                }
-            }
-        }
         egui::SidePanel::left("log-branch-actions")
             .exact_width(40.0)
             .resizable(false)
@@ -420,11 +410,29 @@ impl Workbench {
                 egui::Image::new(egui::include_image!("assets/jetbrains/log_search_dark.svg"))
                     .fit_to_exact_size(egui::vec2(16.0, 16.0)),
             );
-            ui.add(
+            if ui.add(
                 egui::TextEdit::singleline(&mut self.log_view.branch_filter)
                     .hint_text(tr("Branch or tag"))
                     .desired_width(ui.available_width()),
-            );
+            ).changed() {
+                self.log_view.branch_trees = None;
+            }
+        });
+        let Some(state) = &self.state else { return };
+        if self.log_view.branch_version != state.references_version {
+            self.log_view.branch_trees = None;
+            self.log_view.branch_version.clone_from(&state.references_version);
+        }
+        let trees = self.log_view.branch_trees.take().unwrap_or_else(|| {
+            let mut trees: [Tree; 2] = Default::default();
+            let filter = self.log_view.branch_filter.to_lowercase();
+            let local: BTreeSet<_> = state.local_branches.iter().collect();
+            for name in &state.branches {
+                if !filter.is_empty() && !name.to_lowercase().contains(&filter) { continue; }
+                let remote = !local.contains(name);
+                trees[usize::from(remote)].insert(name, name, if remote { 'R' } else { 'L' });
+            }
+            trees
         });
         egui::ScrollArea::vertical()
             .id_salt("log-branches-tree")
@@ -437,7 +445,7 @@ impl Workbench {
                     self.log_ref = "HEAD".into();
                     self.log_view.filter_pending = true;
                 }
-                for (name, tree) in [("Local", &local), ("Remote", &remote)] {
+                for (name, tree) in [("Local", &trees[0]), ("Remote", &trees[1])] {
                     egui::CollapsingHeader::new(tr(name))
                         .id_salt(("log-branches", name))
                         .default_open(true)
@@ -446,6 +454,7 @@ impl Workbench {
                         });
                 }
             });
+        self.log_view.branch_trees = Some(trees);
     }
 
     fn log_filters(&mut self, ui: &mut egui::Ui) {
@@ -462,7 +471,8 @@ impl Workbench {
                     .hint_text(tr("Text"))
                     .desired_width((ui.available_width() * 0.32).clamp(90.0, 200.0)),
             );
-            if input.lost_focus()
+            self.log_view.text_changed |= input.changed();
+            if (input.lost_focus() && self.log_view.text_changed)
                 || (input.has_focus() && ui.input(|input| input.key_pressed(egui::Key::Enter)))
             {
                 self.log_view.filter_pending = true;
@@ -584,8 +594,37 @@ impl Workbench {
 
     fn log_commits(&mut self, ui: &mut egui::Ui) {
         self.log_filters(ui);
-        let mut chosen = None;
-        let table = commit_table(ui, self.log_view.show_hash);
+        let focus = ui.interact(
+            ui.available_rect_before_wrap(),
+            ui.id().with("commit-table-focus"),
+            egui::Sense::focusable_noninteractive(),
+        );
+        let mut target = None;
+        if ui.is_enabled() && focus.has_focus() && !egui::Popup::is_any_open(ui.ctx()) && !self.log.is_empty() {
+            ui.memory_mut(|memory| memory.set_focus_lock_filter(focus.id, egui::EventFilter {
+                vertical_arrows: true,
+                ..Default::default()
+            }));
+            target = ui.input_mut(|input| {
+                use egui::Key::*;
+                let key = [ArrowUp, ArrowDown, Home, End].into_iter()
+                    .find(|key| input.consume_key(egui::Modifiers::NONE, *key))?;
+                let current = self.log.iter().position(|commit| commit.hash == self.log_commit);
+                let last = self.log.len() - 1;
+                Some(match key {
+                    Home => 0,
+                    End => last,
+                    ArrowUp => current.unwrap_or(0).saturating_sub(1),
+                    _ => current.map_or(0, |index| (index + 1).min(last)),
+                })
+            });
+        }
+        let mut chosen = target.map(|index| self.log[index].hash.clone());
+        ui.visuals_mut().selection.bg_fill = crate::appearance::selection_color(focus.has_focus());
+        let mut table = commit_table(ui, self.log_view.show_hash);
+        if let Some(index) = target {
+            table = table.scroll_to_row(index, None).animate_scrolling(false);
+        }
         // VcsLogGraphTable uses InvisibleResizableHeader; the graph belongs to
         // the commit cell, not a separate column padded to the widest graph.
         table.body(|body| {
@@ -683,6 +722,7 @@ impl Workbench {
                     }
                     let response = row.response();
                     if response.clicked() {
+                        focus.request_focus();
                         chosen = Some(commit.hash.clone());
                     }
                     response.context_menu(|ui| self.commit_menu(ui, &commit.hash));
@@ -691,19 +731,52 @@ impl Workbench {
         });
         if let Some(commit) = chosen {
             self.select_log_commit(commit);
+            ui.ctx().request_repaint();
         }
     }
 
     pub(super) fn select_log_commit(&mut self, commit: String) {
-        if self.busy {
+        if self.log_commit == commit && (self.log_view.loading || self.log_view.details.is_some()) {
             return;
         }
-        if let Some(root) = self.root() {
-            self.log_commit = commit.clone();
-            self.log_view.details = None;
-            self.log_view.tree = Tree::default();
+        let Some(root) = self.root() else { return };
+        if let Some(previous) = self.log_view.details.take() {
+            // Keep a few small immutable commit descriptions, scoped to this project.
+            if previous.files.len() <= 512 && previous.message.len()
+                + previous.files.iter().map(|(path, _)| path.len()).sum::<usize>() <= 128 * 1024
+            {
+                if self.log_view.recent.len() >= 6 { self.log_view.recent.pop_front(); }
+                self.log_view.recent.push_back((self.log_commit.clone(), previous));
+            }
+        }
+        self.log_commit = commit.clone();
+        self.log_view.tree = Tree::default();
+        if let Some(index) = self.log_view.recent.iter().position(|(hash, _)| *hash == commit) {
+            self.log_loader.cancel();
+            let (_, details) = self.log_view.recent.remove(index).unwrap();
+            self.show_details(details);
+        } else {
             self.log_view.loading = true;
-            self.submit(Job::LogCommit(root, commit), tr("正在读取提交文件…"));
+            self.log_loader.request(root, commit);
+        }
+    }
+
+    fn show_details(&mut self, details: git::CommitDetails) {
+        self.log_view.loading = false;
+        for (path, status) in &details.files {
+            self.log_view.tree.insert(path, path, *status);
+        }
+        self.log_view.details = Some(details);
+    }
+
+    pub(super) fn receive_log_commit(&mut self) {
+        match self.log_loader.take() {
+            Some(Ok(details)) => self.show_details(details),
+            Some(Err(error)) => {
+                self.log_view.loading = false;
+                self.error = error;
+            }
+            None => {}
         }
     }
 
@@ -791,8 +864,8 @@ impl Workbench {
                 files: self
                     .log_view
                     .details
-                    .as_ref()
-                    .map(|details| details.files.clone())
+                    .as_mut()
+                    .map(|details| std::mem::take(&mut details.files))
                     .unwrap_or_default(),
             }
         };
@@ -828,6 +901,8 @@ impl Workbench {
             });
         if self.log_view.group_files {
             self.log_view.tree = tree;
+        } else if let Some(details) = &mut self.log_view.details {
+            details.files = tree.files;
         }
     }
 
@@ -890,8 +965,9 @@ impl Workbench {
             } else {
                 path.rsplit('/').next().unwrap_or(path)
             };
-            let (rect, response) = ui
-                .allocate_exact_size(egui::vec2(ui.available_width(), 26.0), egui::Sense::click());
+            let (_, rect) = ui.allocate_space(egui::vec2(ui.available_width(), 26.0));
+            if !ui.is_rect_visible(rect) { continue; }
+            let response = ui.interact(rect, ui.id().with((prefix, path)), egui::Sense::click());
             if selected || response.hovered() {
                 ui.painter().rect_filled(
                     rect.shrink2(egui::vec2(2.0, 1.0)),
@@ -938,7 +1014,7 @@ impl Workbench {
                     self.select(path.clone(), false, Some(self.log_commit.clone()));
                 }
             }
-            if !branches && response.double_clicked() {
+            if !branches && double_clicked_item(&response, response.id) {
                 self.focused_diff = true;
             }
             response.context_menu(|ui| {
@@ -966,7 +1042,7 @@ impl Workbench {
                 egui::Frame::new().inner_margin(14).show(ui, |ui| {
                     ui.style_mut().wrap_mode = Some(egui::TextWrapMode::Wrap);
                     ui.spacing_mut().item_spacing = egui::vec2(4.0, 10.0);
-                    ui.label(RichText::new(&details.message).monospace());
+                    ui.add(egui::Label::new(RichText::new(&details.message).monospace()).selectable(true));
                     ui.horizontal_wrapped(|ui| {
                         if ui
                             .link(self.log_commit.get(..8).unwrap_or(&self.log_commit))
@@ -1008,6 +1084,45 @@ mod tests {
             pressed,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    #[test]
+    fn clicking_commit_text_selects_the_row_and_only_inputs_use_text_cursor() {
+        let ctx = egui::Context::default();
+        crate::appearance::install(&ctx);
+        let render = |events: Vec<egui::Event>| {
+            let mut position = egui::Pos2::ZERO;
+            let mut field = egui::Pos2::ZERO;
+            let mut clicked = false;
+            let output = ctx.run(egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(
+                    egui::Pos2::ZERO, egui::vec2(1000.0, 320.0),
+                )),
+                events,
+                ..Default::default()
+            }, |ctx| {
+                egui::CentralPanel::default().show(ctx, |ui| {
+                    field = ui.text_edit_singleline(&mut String::new()).rect.center();
+                    commit_table(ui, false).body(|body| {
+                        body.rows(26.0, 1, |mut row| {
+                            row.col(|ui| {
+                                position = ui.label("Update README").rect.center();
+                            });
+                            row.col(|ui| { ui.label("2026-12-10"); });
+                            row.col(|ui| { ui.label("Author"); });
+                            clicked = row.response().clicked();
+                        });
+                    });
+                });
+            });
+            (position, field, output.platform_output.cursor_icon, clicked)
+        };
+        let (label, input, _, _) = render(vec![]);
+        let moved = egui::Event::PointerMoved;
+        assert_eq!(render(vec![moved(input)]).2, egui::CursorIcon::Text);
+        assert_eq!(render(vec![moved(label)]).2, egui::CursorIcon::Default);
+        render(vec![pointer_button(label, true)]);
+        assert!(render(vec![pointer_button(label, false)]).3);
     }
 
     #[test]

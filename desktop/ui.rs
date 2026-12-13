@@ -2,6 +2,8 @@
 use crate::git::{self, Action, Advanced, Commit, PushPreview, ResetMode, Snapshot, Worktree};
 #[path = "actions_ui.rs"]
 mod actions_ui;
+#[path = "changes_ui.rs"]
+mod changes_ui;
 #[path = "diff_loader.rs"]
 mod diff_loader;
 #[path = "diff_ui.rs"]
@@ -14,6 +16,8 @@ mod form_ui;
 mod highlight;
 #[path = "hosting_ui.rs"]
 mod hosting_ui;
+#[path = "log_loader.rs"]
+mod log_loader;
 #[path = "log_ui.rs"]
 mod log_ui;
 #[path = "menu_ui.rs"]
@@ -84,7 +88,6 @@ enum Job {
     Refresh(PathBuf),
     History(PathBuf, String, usize, git::HistoryFilter),
     Files(PathBuf, String),
-    LogCommit(PathBuf, String),
     Trees(PathBuf),
     Preview(PathBuf, String, String),
     Mutate(PathBuf, String, Action),
@@ -107,7 +110,6 @@ enum Reply {
     Diff(String, String, bool, Option<String>),
     History(Vec<Commit>, bool),
     Files(String, Vec<String>),
-    LogCommit(String, git::CommitDetails),
     Trees(Vec<Worktree>),
     Preview(PushPreview),
     Changed(Snapshot, bool, Option<String>, Option<PushPreview>),
@@ -261,9 +263,6 @@ impl Worker {
                     Job::Files(p, c) => {
                         git::commit_files(&p, &c).map(|files| Reply::Files(c, files))
                     }
-                    Job::LogCommit(p, c) => {
-                        git::commit_details(&p, &c).map(|details| Reply::LogCommit(c, details))
-                    }
                     Job::Trees(p) => git::worktrees(&p).map(Reply::Trees),
                     Job::Preview(p, r, b) => git::push_preview(&p, &r, &b).map(Reply::Preview),
                     Job::Mutate(p, v, a) => {
@@ -333,6 +332,23 @@ struct FileSelection {
     paths: BTreeSet<String>,
     anchor: Option<String>,
     visible: Vec<String>,
+}
+// egui counts clicks by time across the entire window. A fast click on a
+// different item must never open a maximized Diff or start a checkout.
+fn double_clicked_item(response: &egui::Response, item: egui::Id) -> bool {
+    if !response.clicked() {
+        return false;
+    }
+    let key = egui::Id::new("previous-item-click");
+    let time = response.ctx.input(|input| input.time);
+    let delay = response.ctx.options(|options| options.input_options.max_double_click_delay);
+    let double = response.double_clicked();
+    response.ctx.data_mut(|data| {
+        let previous = data.get_temp::<(egui::Id, f64)>(key);
+        data.insert_temp(key, (item, time));
+        double
+            && previous.is_some_and(|(id, when)| id == item && time - when < delay)
+    })
 }
 impl FileSelection {
     fn click(&mut self, path: &str, control: bool, shift: bool) {
@@ -529,13 +545,15 @@ pub struct Workbench {
     log_visible: bool,
     focused_diff: bool,
     log_tab: usize,
+    pending_tab_read: bool,
     focused_tool: Option<&'static str>,
     filter: String,
     trees: [Tree; 4],
+    changes_view: changes_ui::ChangesView,
     picked: [FileSelection; 4],
     selected: Option<(String, bool, Option<String>)>,
     patch: String,
-    rows: Arc<Vec<DiffRow>>,
+    rows: Arc<diff_ui::DisplayRows>,
     diff_selected: BTreeSet<usize>,
     diff_loading: bool,
     diff_generation: u64,
@@ -543,7 +561,6 @@ pub struct Workbench {
     diff_cache: VecDeque<diff_loader::Cached>,
     highlighted: Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>,
     unified: bool,
-    unified_indices: Vec<(usize, bool)>,
     difference: usize,
     diff_vertical: f32,
     diff_split: f32,
@@ -552,6 +569,8 @@ pub struct Workbench {
     log_ref: String,
     log_filter: git::HistoryFilter,
     log_commit: String,
+    log_loader: log_loader::Loader,
+    push_commit: String,
     log_files: Vec<String>,
     log_view: log_ui::State,
     worktrees: Vec<Worktree>,
@@ -664,9 +683,11 @@ impl Workbench {
             log_visible: true,
             focused_diff: false,
             log_tab: 0,
+            pending_tab_read: false,
             focused_tool: None,
             filter: String::new(),
             trees: Default::default(),
+            changes_view: Default::default(),
             picked: Default::default(),
             selected: None,
             patch: String::new(),
@@ -678,7 +699,6 @@ impl Workbench {
             diff_cache: VecDeque::new(),
             highlighted: Arc::default(),
             unified: false,
-            unified_indices: Vec::new(),
             difference: 0,
             diff_vertical: 0.0,
             diff_split: 0.5,
@@ -687,6 +707,8 @@ impl Workbench {
             log_ref: "HEAD".into(),
             log_filter: git::HistoryFilter::default(),
             log_commit: String::new(),
+            log_loader: log_loader::Loader::new(cc.egui_ctx.clone()),
+            push_commit: String::new(),
             log_files: Vec::new(),
             log_view: log_ui::State::default(),
             worktrees: Vec::new(),
@@ -771,6 +793,7 @@ impl Workbench {
         }
         self.preferences.current = Some(state.root.clone());
         self.trees = Self::change_trees(&state.changes);
+        self.changes_view.invalidate(changed_project);
         // A single bounded view of the last project makes restart independent
         // of slow Windows Git launches. It is never accepted as a write token.
         self.preferences.startup_snapshot = (state.changes.len() <= 2000
@@ -778,8 +801,14 @@ impl Workbench {
             .then(|| state.clone());
         self.save_preferences = true;
         for (group, paths) in self.picked.iter_mut().enumerate() {
+            if paths.paths.is_empty() && paths.anchor.is_none() {
+                continue;
+            }
             let current: BTreeSet<_> = self.trees[group].paths().into_iter().collect();
             paths.paths.retain(|path| current.contains(path));
+            if paths.anchor.as_ref().is_some_and(|path| !current.contains(path)) {
+                paths.anchor = None;
+            }
         }
         if !changed_project || !self.diff_loader.previews.is_for(&state.root) {
             self.diff_loader.previews.warm(&state);
@@ -797,9 +826,10 @@ impl Workbench {
             self.selected = None;
             self.rows = Arc::default();
             self.highlighted = Arc::default();
-            self.unified_indices.clear();
             self.patch.clear();
             self.log_commit.clear();
+            self.log_loader.cancel();
+            self.push_commit.clear();
             self.log_files.clear();
             self.log_view = log_ui::State::default();
             self.worktrees.clear();
@@ -837,14 +867,13 @@ impl Workbench {
                 } else {
                     !change.unstaged()
                 };
-                self.select(file, staged, None);
+                self.load_selection(file, staged, None);
             } else {
                 self.diff_generation = self.diff_loader.cancel();
                 self.diff_loading = false;
                 self.selected = None;
                 self.rows = Arc::default();
                 self.highlighted = Arc::default();
-                self.unified_indices.clear();
                 self.patch.clear();
             }
         }
@@ -886,6 +915,16 @@ impl Workbench {
         trees
     }
     fn select(&mut self, file: String, staged: bool, commit: Option<String>) {
+        // A second click (including the second half of a double-click) should
+        // not restart the read, reset the scroll position or lose line choices.
+        if self.selected.as_ref().is_some_and(|current| {
+            current.0 == file && current.1 == staged && current.2 == commit
+        }) && (self.diff_loading || !self.rows.is_empty() || self.conflict.is_some()) {
+            return;
+        }
+        self.load_selection(file, staged, commit);
+    }
+    fn load_selection(&mut self, file: String, staged: bool, commit: Option<String>) {
         if commit.is_none()
             && self
                 .state
@@ -906,7 +945,13 @@ impl Workbench {
             return;
         }
         if let Some(root) = self.root() {
-            let source = diff_loader::Source::File(root, file.clone(), staged, commit.clone());
+            let untracked = !self.restoring_snapshot && !staged && commit.is_none()
+                && self.state.as_ref().is_some_and(|s| s.changes.iter().any(|c| c.index == '?' && c.path == file));
+            let source = if untracked {
+                diff_loader::Source::Untracked(root, file.clone())
+            } else {
+                diff_loader::Source::File(root, file.clone(), staged, commit.clone())
+            };
             self.begin_diff(file, staged, commit, source);
         }
     }
@@ -921,16 +966,7 @@ impl Workbench {
         // Git revalidates it; external edits and index changes are never trusted.
         if !self.diff_loading && !self.rows.is_empty() {
             if let (Some(root), Some(selection)) = (self.root(), self.selected.clone()) {
-                let bytes = self.patch.len()
-                    + self.rows.len() * std::mem::size_of::<DiffRow>()
-                    + self
-                        .rows
-                        .iter()
-                        .map(|row| {
-                            row.left.as_ref().map_or(0, |(_, text)| text.len())
-                                + row.right.as_ref().map_or(0, |(_, text)| text.len())
-                        })
-                        .sum::<usize>()
+                let bytes = self.patch.len() + self.rows.bytes
                     + self
                         .highlighted
                         .iter()
@@ -959,7 +995,7 @@ impl Workbench {
                     self.diff_cache.push_back(diff_loader::Cached {
                         root,
                         selection,
-                        patch: self.patch.clone(),
+                        patch: std::mem::take(&mut self.patch),
                         rows: self.rows.clone(),
                         highlighted: self.highlighted.clone(),
                         bytes,
@@ -975,7 +1011,6 @@ impl Workbench {
         self.selected = Some((file, staged, commit));
         self.rows = Arc::default();
         self.highlighted = Arc::default();
-        self.unified_indices.clear();
         self.patch.clear();
         if let Some(index) = self.diff_cache.iter().position(|entry| {
             Some(&entry.root) == self.state.as_ref().map(|state| &state.root)
@@ -985,33 +1020,37 @@ impl Workbench {
             self.patch = cached.patch.clone();
             self.rows = cached.rows.clone();
             self.highlighted = cached.highlighted.clone();
-            self.update_unified_indices();
         }
         self.diff_requested = Instant::now();
         self.diff_loading = true;
         self.diff_generation = self.diff_loader.request(source);
+        if self.highlighted.is_empty() && !self.rows.is_empty() {
+            if let Some((file, _, _)) = &self.selected {
+                self.diff_loader.highlight(self.diff_generation, file, &self.rows);
+            }
+        }
         if !same_file {
+            self.changes_view.reveal_selection = self.selected.as_ref().is_some_and(|item| item.2.is_none());
             self.difference = 0;
             self.diff_vertical = 0.0;
         }
     }
     fn display_diff(&mut self, file: String, patch: String, staged: bool, commit: Option<String>) {
-        let source = diff_loader::Source::Patch(file.clone(), patch);
+        let source = diff_loader::Source::Patch(patch);
         self.begin_diff(file, staged, commit, source);
     }
-    fn update_unified_indices(&mut self) {
-        self.unified_indices = self
-            .rows
-            .iter()
-            .enumerate()
-            .flat_map(|(index, row)| {
-                if row.kind == 'M' {
-                    vec![(index, true), (index, false)]
-                } else {
-                    vec![(index, matches!(row.kind, '-' | '@' | 'F'))]
-                }
-            })
-            .collect();
+    fn show_diff_rows(&mut self, patch: String, rows: Arc<diff_ui::DisplayRows>) {
+        if self.patch == patch {
+            // Keep the same row identity, pending colors, and line choices.
+            return;
+        }
+        self.diff_selected.clear();
+        self.highlighted = Arc::default();
+        self.patch = patch;
+        self.rows = rows;
+        if let Some((file, _, _)) = &self.selected {
+            self.diff_loader.highlight(self.diff_generation, file, &self.rows);
+        }
     }
     fn receive_diff(&mut self) {
         while let Ok((generation, reply)) = self.diff_loader.receive.try_recv() {
@@ -1025,29 +1064,22 @@ impl Workbench {
                     if !self.diff_loading || !self.patch.is_empty() {
                         continue;
                     }
-                    if self.patch != patch {
-                        self.highlighted = Arc::default();
-                    }
-                    self.patch = patch;
-                    self.rows = rows;
-                    self.update_unified_indices();
+                    self.show_diff_rows(patch, rows);
                 }
                 Ok(diff_loader::Loaded::Text(patch, rows)) => {
                     self.diff_loading = false;
-                    if self.patch != patch {
-                        self.diff_selected.clear();
-                        self.highlighted = Arc::default();
-                    }
-                    self.patch = patch;
-                    self.rows = rows;
-                    self.update_unified_indices();
+                    self.show_diff_rows(patch, rows);
                 }
-                Ok(diff_loader::Loaded::Highlighted(lines)) => self.highlighted = lines,
+                Ok(diff_loader::Loaded::Highlighted(rows, lines)) => {
+                    if Arc::ptr_eq(&self.rows, &rows) {
+                        self.highlighted = lines;
+                    }
+                }
                 Err(error) => {
                     self.diff_loading = false;
+                    self.diff_selected.clear();
                     self.rows = Arc::default();
                     self.highlighted = Arc::default();
-                    self.unified_indices.clear();
                     self.patch = error.clone();
                     self.error = error;
                 }
@@ -1072,6 +1104,10 @@ impl Workbench {
                         .map(|_| None)
                         .collect();
                     self.conflict_chunk = 0;
+                    self.rows = Arc::default();
+                    self.highlighted = Arc::default();
+                    self.patch.clear();
+                    self.diff_selected.clear();
                     self.selected = Some((versions.file.clone(), false, None));
                     self.conflict = Some(versions);
                 }
@@ -1166,25 +1202,14 @@ impl Workbench {
                     self.graph = crate::graph::layout(&self.log);
                 }
                 Ok(Reply::Files(commit, files)) => {
-                    self.log_commit = commit;
+                    self.push_commit = commit;
                     self.log_files = files;
-                }
-                Ok(Reply::LogCommit(commit, details)) => {
-                    if self.log_commit == commit {
-                        self.log_view.loading = false;
-                        self.log_view.tree = Tree::default();
-                        for (path, status) in &details.files {
-                            self.log_view.tree.insert(path, path, *status);
-                        }
-                        self.log_view.details = Some(details);
-                    }
                 }
                 Ok(Reply::Trees(items)) => self.worktrees = items,
                 Ok(Reply::Preview(preview)) => self.preview = Some(preview),
                 Ok(Reply::Text(title, text)) => self.information = Some((title, text)),
                 Ok(Reply::Done) => {}
                 Err(error) => {
-                    self.log_view.loading = false;
                     if self.restoring_snapshot {
                         self.restoring_snapshot = false;
                         self.state = None;
@@ -1212,9 +1237,7 @@ impl Workbench {
             self.force_push = false;
             self.force_expected = None;
             self.log_files.clear();
-            self.log_view.details = None;
-            self.log_view.tree = Tree::default();
-            self.log_commit.clear();
+            self.push_commit.clear();
             self.dialog = Some("Push Commits".into());
             if !self.remote.is_empty() && !self.target.is_empty() {
                 if let Some(root) = self.root() {
@@ -1424,214 +1447,6 @@ impl Workbench {
                 });
             });
     }
-    fn tree(
-        ui: &mut egui::Ui,
-        tree: &Tree,
-        prefix: &str,
-        selected: Option<&str>,
-        staged: bool,
-        actions_enabled: bool,
-        picked: &mut FileSelection,
-        visible: &mut Vec<String>,
-        request: &mut Option<TreeAction>,
-    ) {
-        for (name, children) in &tree.directories {
-            let path = format!("{prefix}{name}/");
-            let (_, header, _) = egui::collapsing_header::CollapsingState::load_with_default_open(
-                ui.ctx(),
-                ui.make_persistent_id(&path),
-                true,
-            )
-            .show_header(ui, |ui| {
-                ui.add(
-                    egui::Image::new(egui::include_image!("assets/jetbrains/folder_dark.svg"))
-                        .fit_to_exact_size(egui::vec2(16.0, 16.0)),
-                );
-                ui.label(name);
-            })
-            .body(|ui| {
-                Self::tree(
-                    ui,
-                    children,
-                    &path,
-                    selected,
-                    staged,
-                    actions_enabled,
-                    picked,
-                    visible,
-                    request,
-                )
-            });
-            header.response.context_menu(|ui| {
-                if !actions_enabled {
-                    ui.disable();
-                }
-                if ui
-                    .button(if staged {
-                        tr("Unstage Directory")
-                    } else {
-                        tr("Stage Directory")
-                    })
-                    .clicked()
-                {
-                    *request = Some(TreeAction::Stage(children.paths()));
-                    ui.close();
-                }
-                if ui.button(tr("在文件资源管理器中显示")).clicked() {
-                    *request = Some(TreeAction::Reveal(path.clone()));
-                    ui.close();
-                }
-            });
-        }
-        for (path, status) in &tree.files {
-            visible.push(path.clone());
-            let name = path.rsplit('/').next().unwrap_or(path);
-            let color = match status {
-                '?' => Color32::from_rgb(232, 143, 137),
-                'A' => Color32::from_rgb(115, 189, 121),
-                'D' => Color32::from_rgb(111, 115, 122),
-                'U' => Color32::from_rgb(222, 106, 102),
-                _ => Color32::from_rgb(112, 174, 255),
-            };
-            let row =
-                egui::Rect::from_min_size(ui.cursor().min, egui::vec2(ui.available_width(), 26.0));
-            let selected = picked.paths.contains(path) || selected == Some(path);
-            if selected || ui.rect_contains_pointer(row) {
-                ui.painter().rect_filled(
-                    row,
-                    0.0,
-                    if selected {
-                        Color32::from_rgb(46, 67, 110)
-                    } else {
-                        Color32::from_rgb(57, 59, 64)
-                    },
-                );
-            }
-            ui.horizontal(|ui| {
-                ui.set_min_height(26.0);
-                let hit =
-                    egui::Rect::from_min_max(row.min, egui::pos2(row.right() - 32.0, row.bottom()));
-                let response = ui
-                    .interact(
-                        hit,
-                        ui.make_persistent_id(("file-row", path)),
-                        egui::Sense::click(),
-                    )
-                    .on_hover_text(format!("{status}  {path}"));
-                file_icon(ui, path);
-                ui.allocate_ui_with_layout(
-                    egui::vec2((ui.available_width() - 36.0).max(20.0), 26.0),
-                    egui::Layout::left_to_right(egui::Align::Center),
-                    |ui| {
-                        ui.set_min_width(ui.available_width());
-                        ui.add(egui::Label::new(RichText::new(name).color(color)).truncate());
-                    },
-                );
-                if response.clicked() {
-                    let modifiers = ui.input(|i| i.modifiers);
-                    picked.click(path, modifiers.ctrl, modifiers.shift);
-                    *request = Some(TreeAction::Select(path.clone()));
-                }
-                if response.double_clicked() {
-                    *request = Some(TreeAction::Focus(path.clone()));
-                }
-                response.context_menu(|ui| {
-                    if ui.button(tr("Show Diff    Ctrl+D")).clicked() {
-                        *request = Some(TreeAction::Focus(path.clone()));
-                        ui.close();
-                    }
-                    if !actions_enabled {
-                        ui.disable();
-                    }
-                    if ui
-                        .button(if *status == 'U' {
-                            tr("Mark Resolved…")
-                        } else if staged {
-                            tr("Unstage · 取消暂存")
-                        } else {
-                            tr("Stage · 暂存")
-                        })
-                        .clicked()
-                    {
-                        *request = Some(TreeAction::Stage(if picked.paths.contains(path) {
-                            picked.paths.iter().cloned().collect()
-                        } else {
-                            vec![path.clone()]
-                        }));
-                        ui.close();
-                    }
-                    if ui.button(tr("在文件资源管理器中显示")).clicked() {
-                        *request = Some(TreeAction::Reveal(path.clone()));
-                        ui.close();
-                    }
-                    if *status == '?' && ui.button(tr("Add without Content")).clicked() {
-                        *request = Some(TreeAction::Advanced(Advanced::IntentToAdd(path.clone())));
-                        ui.close();
-                    }
-                    if ui.button(tr("Stash Selected Files…")).clicked() {
-                        *request = Some(TreeAction::Advanced(Advanced::StashFiles(
-                            if picked.paths.contains(path) {
-                                picked.paths.iter().cloned().collect()
-                            } else {
-                                vec![path.clone()]
-                            },
-                        )));
-                        ui.close();
-                    }
-                    if ui.button(tr("Show History")).clicked() {
-                        *request = Some(TreeAction::Inspect(path.clone(), "File History".into()));
-                        ui.close();
-                    }
-                    if ui.button(tr("Annotate / Blame")).clicked() {
-                        *request = Some(TreeAction::Inspect(path.clone(), "Annotate".into()));
-                        ui.close();
-                    }
-                    if ui.button(tr("Rollback…")).clicked() {
-                        *request = Some(TreeAction::Restore(path.clone()));
-                        ui.close();
-                    }
-                    if *status == 'U' {
-                        if ui.button(tr("Resolve: Accept Ours…")).clicked() {
-                            *request = Some(TreeAction::Resolve(path.clone(), "ours".into()));
-                            ui.close();
-                        }
-                        if ui.button(tr("Resolve: Accept Theirs…")).clicked() {
-                            *request = Some(TreeAction::Resolve(path.clone(), "theirs".into()));
-                            ui.close();
-                        }
-                    }
-                });
-                if ui
-                    .add_enabled(
-                        actions_enabled,
-                        egui::Button::new(if *status == 'U' {
-                            "↔"
-                        } else if staged {
-                            "−"
-                        } else {
-                            "+"
-                        })
-                        .small()
-                        .frame(false),
-                    )
-                    .on_hover_text(if *status == 'U' {
-                        tr("解决冲突")
-                    } else if staged {
-                        tr("取消暂存")
-                    } else {
-                        tr("暂存")
-                    })
-                    .clicked()
-                {
-                    *request = Some(if *status == 'U' {
-                        TreeAction::Inspect(path.clone(), "Resolve Conflicts".into())
-                    } else {
-                        TreeAction::Stage(vec![path.clone()])
-                    });
-                }
-            });
-        }
-    }
     fn commit_panel(&mut self, ctx: &egui::Context) {
         let panel = egui::SidePanel::left("commit")
             .default_width(340.0)
@@ -1640,6 +1455,7 @@ impl Workbench {
             .resizable(true)
             .show(ctx, |ui| {
                 if self.modal_open() { ui.disable(); }
+                ui.spacing_mut().item_spacing.y = 0.0;
                 ui.horizontal(|ui| {
                     crate::appearance::toolbar(ui);
                     ui.set_height(41.0);
@@ -1651,129 +1467,43 @@ impl Workbench {
                             .on_hover_text(tr("Hide Tool Window")).clicked() {
                             self.commit_visible = false;
                         }
+                        if ui.add_enabled(!self.busy, egui::Button::new(tr("取消全部暂存"))).clicked() {
+                            self.mutate(Action::Stage { files: self.trees[0].paths(), unstage: true });
+                        }
+                        if ui.add_enabled(!self.busy, egui::Button::new(tr("暂存全部"))).clicked() {
+                            let files = self.trees[1].paths().into_iter().chain(self.trees[2].paths()).collect();
+                            self.mutate(Action::Stage { files, unstage: false });
+                        }
                     });
                 });
-                ui.separator();
+                ui.painter().hline(
+                    ui.max_rect().x_range(),
+                    ui.cursor().top(),
+                    egui::Stroke::new(1.0, Color32::from_rgb(57, 59, 64)),
+                );
+                // Keep the filter and at least four tree rows visible when
+                // the bottom tool window grows. The editor takes the rest.
+                let editor_max = (ui.available_height() - 144.0).clamp(128.0, 350.0);
                 egui::TopBottomPanel::bottom("commit-message-panel")
-                    .default_height(196.0)
-                    .height_range(152.0..=350.0)
+                    .default_height(196.0_f32.min(editor_max))
+                    .height_range(128.0..=editor_max)
                     .resizable(true)
                     .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
                     .show_inside(ui, |ui| self.commit_message(ui));
-                egui::Frame::new().inner_margin(egui::Margin::symmetric(8, 6)).show(ui, |ui| {
+                egui::Frame::new().inner_margin(egui::Margin::symmetric(12, 4)).show(ui, |ui| {
                 ui.add(
                     egui::TextEdit::singleline(&mut self.filter)
                         .hint_text(tr("筛选文件…"))
                         .margin(egui::vec2(7.0, 6.0))
                         .desired_width(f32::INFINITY),
                 );
-                ui.horizontal(|ui| {
-                    crate::appearance::toolbar(ui);
-                    if ui.add_enabled(!self.busy, egui::Button::new(tr("暂存全部"))).clicked() { self.mutate(Action::Stage { files:self.trees[1].paths().into_iter().chain(self.trees[2].paths()).collect(),unstage:false }); }
-                    if ui.add_enabled(!self.busy, egui::Button::new(tr("取消全部暂存"))).clicked() { self.mutate(Action::Stage { files:self.trees[0].paths(),unstage:true }); }
+                ui.add_space(4.0);
+                let selected = self.selected.as_ref().and_then(|(path, staged, commit)| {
+                    commit.is_none().then_some((path.as_str(), *staged))
                 });
-                let mut request = None;
-                let mut selected_group = false;
-                egui::ScrollArea::vertical()
-                    .id_salt("changes")
-                    .max_height(ui.available_height().max(40.0))
-                    .auto_shrink([false, false])
-                    .show(ui, |ui| {
-                        ui.spacing_mut().item_spacing.y = 1.0;
-                        ui.spacing_mut().interact_size.y = 24.0;
-                        ui.spacing_mut().button_padding = egui::vec2(4.0, 2.0);
-                        ui.scope(|ui| {
-                            for (group, label) in [(3, "Merge Conflicts"), (0, "Staged"), (1, "Unstaged"), (2, "Unversioned Files")]
-                            {
-                                let count = self.state.as_ref().map_or(0, |s| {
-                                    s.changes
-                                        .iter()
-                                        .filter(|c| {
-                                            if group == 3 {
-                                                c.conflict()
-                                            } else if group == 0 {
-                                                c.staged()
-                                            } else if group == 2 {
-                                                c.index == '?'
-                                            } else {
-                                                c.unstaged() && c.index != '?'
-                                            }
-                                        })
-                                        .count()
-                                });
-                                if group == 3 && count == 0 { continue; }
-                                egui::CollapsingHeader::new(format!("{}  {count}", tr(label)))
-                                    .id_salt(group)
-                                    .default_open(true)
-                                    .show(ui, |ui| {
-                                        let mut visible = Vec::new();
-                                        if self.filter.is_empty() {
-                                            Self::tree(
-                                                ui,
-                                                &self.trees[group],
-                                                "",
-                                                self.selected
-                                                    .as_ref()
-                                                    .filter(|(_, s, c)| {
-                                                        *s == (group == 0) && c.is_none()
-                                                    })
-                                                    .map(|(f, _, _)| f.as_str()),
-                                                group == 0,
-                                                !self.busy,
-                                                &mut self.picked[group],
-                                                &mut visible,
-                                                &mut request,
-                                            );
-                                        } else if let Some(state) = &self.state {
-                                            let mut filtered = Tree::default();
-                                            for file in &state.changes {
-                                                if file
-                                                    .path
-                                                    .to_lowercase()
-                                                    .contains(&self.filter.to_lowercase())
-                                                    && (if group == 3 {
-                                                        file.conflict()
-                                                    } else if group == 0 {
-                                                        file.staged()
-                                                    } else if group == 2 {
-                                                        file.index == '?'
-                                                    } else {
-                                                        file.unstaged() && file.index != '?'
-                                                    })
-                                                {
-                                                    filtered.insert(
-                                                        &file.path,
-                                                        &file.path,
-                                                        if group == 3 { 'U' } else if group == 0 {
-                                                            file.index
-                                                        } else {
-                                                            file.work
-                                                        },
-                                                    );
-                                                }
-                                            }
-                                            Self::tree(
-                                                ui,
-                                                &filtered,
-                                                "",
-                                                None,
-                                                group == 0,
-                                                !self.busy,
-                                                &mut self.picked[group],
-                                                &mut visible,
-                                                &mut request,
-                                            );
-                                        }
-                                        self.picked[group].visible = visible;
-                                    });
-                                if request.is_some() {
-                                    selected_group = group == 0;
-                                    break;
-                                }
-                            }
-                        });
-                    });
-                if let Some(request) = request {
+                if let Some((selected_group, request)) = self.changes_view.show(
+                    ui, &self.trees, &mut self.picked, &self.filter, selected, !self.busy,
+                ) {
                     match request {
                         TreeAction::Advanced(action) => self.confirmation = Some((tr("对选中文件执行该 Git 操作？").into(), Action::Advanced(action))),
                         TreeAction::Inspect(file,kind) => if let Some(root) = self.root() { self.submit(Job::FileView(root,kind,Some(file)),tr("正在读取文件历史…")); },
@@ -1928,6 +1658,11 @@ impl Workbench {
         }
     }
     fn log_panel(&mut self, ctx: &egui::Context) {
+        let max_height = if self.commit_visible {
+            (ctx.available_rect().height() - 320.0).clamp(150.0, 600.0)
+        } else {
+            600.0
+        };
         let panel = egui::TopBottomPanel::bottom("git")
             .default_height(
                 if std::env::args().any(|arg| arg == "--smoke")
@@ -1938,7 +1673,7 @@ impl Workbench {
                     230.0
                 },
             )
-            .height_range(150.0..=600.0)
+            .height_range(150.0..=max_height)
             .resizable(true)
             .frame(egui::Frame::new().fill(PANEL).inner_margin(0))
             .show(ctx, |ui| {
@@ -2052,7 +1787,7 @@ impl Workbench {
                 )
                 .on_hover_text(name);
             response.context_menu(|ui| self.branch_menu(ui, name, local));
-            if response.double_clicked() {
+            if double_clicked_item(&response, ui.id().with((prefix, name))) {
                 if local {
                     self.confirmation = Some((
                         tf("切换到本地分支 {name}？", &[("name", format!("{}", name))]),
@@ -2213,7 +1948,7 @@ impl Workbench {
                 .default_size([850.0, 500.0])
                 .show(ctx, |ui| {
                     egui::ScrollArea::both().show(ui, |ui| {
-                        ui.monospace(text);
+                        ui.add(egui::Label::new(RichText::new(text).monospace()).selectable(true));
                     });
                 });
             if !open {
@@ -2436,6 +2171,7 @@ impl eframe::App for Workbench {
             }
         }
         self.receive();
+        self.receive_log_commit();
         self.receive_diff();
         let focused = ctx.input(|input| input.focused);
         if focused
@@ -2606,6 +2342,16 @@ impl eframe::App for Workbench {
                 self.commit_panel(ctx);
             }
             self.diff_panel(ctx);
+        }
+        if self.pending_tab_read && !self.busy {
+            self.pending_tab_read = false;
+            if let Some(root) = self.root() {
+                match self.log_tab {
+                    3 => self.submit(Job::Trees(root), tr("正在更新 Worktrees…")),
+                    5 => self.submit(Job::Shelves(root), tr("正在读取 Shelf…")),
+                    _ => {}
+                }
+            }
         }
         self.dialogs(ctx);
         self.hosting_dialogs(ctx);

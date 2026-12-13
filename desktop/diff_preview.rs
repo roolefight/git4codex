@@ -124,6 +124,7 @@ fn batch(
         "--no-ext-diff",
         "--no-textconv",
         "--no-renames",
+        "--diff-filter=AMDT",
         "--unified=12",
     ];
     if staged {
