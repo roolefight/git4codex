@@ -56,6 +56,13 @@ fn layout(
     mut content: impl FnMut(Pane, &mut egui::Ui),
 ) -> Vec<(Pane, egui::Rect)> {
     let mut regions = Vec::new();
+    // During a Windows minimize/restore a frame can have less usable space
+    // than the three resizable panes require. Do not persist clamped splitter
+    // positions from that frame. The next normal frame reuses the old layout.
+    let bounds = ui.available_rect_before_wrap().intersect(ui.clip_rect());
+    if bounds.width() < 120.0 + 240.0 + 120.0 || bounds.height() < 40.0 + 60.0 {
+        return regions;
+    }
     let width = ui.available_width();
     let branches = egui::SidePanel::left("log-refs")
         .default_width(250.0)
@@ -354,7 +361,7 @@ impl Workbench {
             for (_, rect) in &regions {
                 assert!(
                     ui.clip_rect().expand(1.0).contains_rect(*rect),
-                    "Log pane escaped its allocated bounds: {rect:?}"
+                    "Log pane {rect:?} escaped {:?} in {:?}", ui.clip_rect(), ui.ctx().content_rect()
                 );
             }
             for (index, (_, first)) in regions.iter().enumerate() {
@@ -1243,6 +1250,28 @@ mod tests {
             },
         );
         regions
+    }
+
+    #[test]
+    fn transient_small_frame_preserves_the_log_splitters() {
+        let ctx = egui::Context::default();
+        crate::appearance::install(&ctx);
+        let before = frame(&ctx, Vec::new(), true, true);
+        assert_eq!(before.len(), 4);
+        let _ = ctx.run(
+            egui::RawInput {
+                screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(160.0, 224.0))),
+                ..Default::default()
+            },
+            |ctx| {
+                egui::CentralPanel::default().frame(egui::Frame::NONE).show(ctx, |ui| {
+                    let regions = layout(ui, true, |_, _| panic!("No room for log panes"));
+                    assert!(regions.is_empty());
+                });
+            },
+        );
+        let restored = frame(&ctx, Vec::new(), true, true);
+        assert_eq!(before, restored);
     }
 
     #[test]

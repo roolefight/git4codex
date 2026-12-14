@@ -1,4 +1,4 @@
-param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks','FileSwitch','LogLayout','StartupMaximized','RestoreMaximized','Menu','MenuNarrow')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
+param([ValidateSet('Commit','Push','Conflict','Welcome','Narrow','RestoreSmall','Accounts','Clone','NewWorktree','Selection','TabCycle','DiffBlocks','DiffUneven','FileSwitch','LogLayout','StartupMaximized','RestoreMaximized','Menu','MenuNarrow')][string]$View = 'Commit', [ValidateRange(0,10000)][int]$ExtraFiles = 0, [ValidateSet('zh','en')][string]$Language = 'zh')
 $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot -Parent
 $fixture = Join-Path $projectRoot ('.test-repos/desktop-' + [guid]::NewGuid().ToString('N'))
@@ -29,6 +29,24 @@ export function selectProject(project: Project) {
   return project.directory;
 }
 '@
+if ($View -eq 'DiffUneven') {
+    $source = @'
+type Entry = { name: string }
+
+async function loadEntry(id: string) {
+  const response = await request(id, { retry: true })
+  if (!response.ok) throw Error("No entry")
+  const body = await response.json()
+  if (!body || typeof body !== 'object' || body.id !== id
+      || typeof body.name !== 'string') {
+    throw Error("Invalid entry")
+  }
+  return body.name
+}
+
+export const key = "entry"
+'@
+}
 [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$source)
 [IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# GITFROMIDEA`nNative desktop client.`n")
 [IO.File]::WriteAllText((Join-Path $fixture 'config/settings.json'),"{`"theme`":`"dark`"}`n")
@@ -65,6 +83,26 @@ if ($View -eq 'Conflict') {
 [IO.File]::WriteAllText((Join-Path $fixture 'README.md'),"# GITFROMIDEA`nNative desktop client with project switching.`n")
 Git-Fixture @('add','README.md')
 $modified = $source.Replace('return projects;',"return projects.filter(project => project.directory.length > 0);").Replace('return project.directory;',"// Keep the selected worktree separate from the main checkout.`n  return { path: project.directory, id: project.id };")
+if ($View -eq 'DiffUneven') {
+    $modified = @'
+type Entry = { name: string }
+
+async function readEntry(id: string) {
+  const result = await request(id)
+  return result.json()
+}
+
+async function loadEntry(id: string) {
+  const body = await readEntry(id)
+  if (body?.id !== id || typeof body.name !== 'string') {
+    throw Error("Invalid entry")
+  }
+  return body.name
+}
+
+export const key = "entry"
+'@
+}
 if ($View -ne 'Conflict') { [IO.File]::WriteAllText((Join-Path $fixture 'src/projects.ts'),$modified) }
 [IO.File]::WriteAllText((Join-Path $fixture 'src/worktree.rs'),"pub fn is_clean(changes: usize) -> bool { changes == 0 }`n")
 if ($ExtraFiles -gt 0) {

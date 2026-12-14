@@ -38,6 +38,28 @@ fn output_with_input(root: &Path, args: &[&str], input: Option<&[u8]>) -> Result
     output_cancellable(root, args, input, &|| false)
 }
 
+// Git for Windows explicitly supports launching mingw64/bin/git.exe by
+// absolute path (https://gitforwindows.org/git-wrapper.html). Only use the
+// standard installation when its cmd launcher is the first Git on PATH.
+// Keep custom launchers, portable installs and all writes on their usual path.
+#[cfg(windows)]
+fn windows_diff_git() -> Option<PathBuf> {
+    let installation = PathBuf::from(std::env::var_os("ProgramFiles")?).join("Git");
+    if !installation.is_absolute() {
+        return None;
+    }
+    let path = std::env::var_os("PATH")?;
+    let first = std::env::split_paths(&path)
+        .map(|dir| dir.join("git.exe"))
+        .find(|file| file.is_file())?;
+    let wrapper = installation.join("cmd").join("git.exe");
+    if !first.as_os_str().eq_ignore_ascii_case(wrapper.as_os_str()) {
+        return None;
+    }
+    let binary = installation.join("mingw64").join("bin").join("git.exe");
+    binary.is_file().then_some(binary)
+}
+
 fn output_cancellable(
     root: &Path,
     args: &[&str],
@@ -47,7 +69,20 @@ fn output_cancellable(
     if cancelled() {
         return Err("Diff request superseded".into());
     }
-    let mut command = Command::new("git");
+    let diff_read = input.is_none()
+        && matches!(args.first().copied(), Some("diff" | "show" | "ls-files"));
+    let program = Path::new("git");
+    #[cfg(windows)]
+    let program = if diff_read {
+        static DIFF_GIT: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
+        DIFF_GIT
+            .get_or_init(windows_diff_git)
+            .as_deref()
+            .unwrap_or(program)
+    } else {
+        program
+    };
+    let mut command = Command::new(program);
     command
         .current_dir(root)
         .args([
@@ -140,7 +175,9 @@ fn output_cancellable(
             let _ = child.wait();
             return Err(tr("Git 操作超时；可能已完成部分操作，请刷新检查。").into());
         }
-        thread::sleep(Duration::from_millis(20));
+        // Keep superseded preview reads interruptible without busy waiting.
+        let poll_ms = if diff_read { 5 } else { 20 };
+        thread::sleep(Duration::from_millis(poll_ms));
     };
     let out = stdout
         .recv_timeout(Duration::from_secs(2))

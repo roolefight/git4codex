@@ -87,6 +87,12 @@
 - 对照 [VcsLogGraphTable.java](https://github.com/JetBrains/intellij-community/blob/4fcaef298f3f1336317d2e9cb8e99e3788ac58aa/platform/vcs-log/impl/src/com/intellij/vcs/log/ui/table/VcsLogGraphTable.java) 的行选中与焦点处理。原生实现保留提交详情文本复制，普通行文字由整行接收点击。未移植 Swing 表格编辑器或图节点跳转。
 - `scripts/desktop-smoke.ps1 -View FileSwitch -ExtraFiles 3000` 在临时仓库中执行 12 次连续切换，覆盖状态刷新、首次预览、缓存及旧请求失效。分别记录内容首次出现在应用渲染帧中的时间和单文件 Git 核对时间。程序内计时未包含鼠标硬件或显示器延迟。
 
+## 0.9.7 并排比较与切换
+
+- 对照 [SimpleDiffChangeUi](https://github.com/JetBrains/intellij-community/blob/master/platform/diff-impl/src/com/intellij/diff/tools/simple/SimpleDiffChangeUi.java)、[BaseSyncScrollable](https://github.com/JetBrains/intellij-community/blob/master/platform/diff-impl/src/com/intellij/diff/tools/util/BaseSyncScrollable.java) 和 [SyncScrollSupport](https://github.com/JetBrains/intellij-community/blob/master/platform/diff-impl/src/com/intellij/diff/tools/util/SyncScrollSupport.java)。两侧按原文件排版，变更块单独记录左右范围，滚动以视口上三分之一附近的对应行为基准。空侧标出增删位置。暂存和评审仍按原始行号处理。
+- 按 [ByWordRt](https://github.com/JetBrains/intellij-community/blob/master/platform/util/diff/src/com/intellij/diff/comparison/ByWordRt.kt) 的比较顺序先找词，再处理分隔符。独立 Rust 实现保留 UTF-8 边界。超过 256 个补丁行或两侧合计超过 32 KiB 的连续改写保留整块底色。去掉共同首尾后，词对超过 65,536 个时省略内部匹配。
+- 在原生窗口执行 `scripts/desktop-smoke.ps1 -View DiffUneven` 可检查连续插入、五行改两行和行内高亮。`FileSwitch` 中的 `cached_text` 表示选中时内容已可用，包括刚从预热结果解析的小补丁。常用文件预览缓存最多十项，按 8 MiB 预算淘汰，仓库切换时清空。
+
 ## 完整目标尚需完成
 
 1. 非暂存模式 Changelists、普通三版本 Diff、忽略规则管理、部分回滚。

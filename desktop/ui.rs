@@ -392,10 +392,13 @@ fn diff_rows(patch: &str) -> Vec<DiffRow> {
     ) {
         let left: Vec<_> = deleted.iter().map(|(_, line)| line.as_str()).collect();
         let right: Vec<_> = added.iter().map(|(_, line)| line.as_str()).collect();
-        for (left, right) in crate::inline_diff::align_lines(&left, &right) {
+        let pairs = crate::inline_diff::align_lines(&left, &right);
+        let mut deleted = deleted.drain(..);
+        let mut added = added.drain(..);
+        for (left, right) in pairs {
             rows.push(DiffRow {
-                left: left.and_then(|index| deleted.get(index)).cloned(),
-                right: right.and_then(|index| added.get(index)).cloned(),
+                left: left.and_then(|_| deleted.next()),
+                right: right.and_then(|_| added.next()),
                 kind: if left.is_some() && right.is_some() {
                     'M'
                 } else if left.is_some() {
@@ -405,8 +408,6 @@ fn diff_rows(patch: &str) -> Vec<DiffRow> {
                 },
             });
         }
-        deleted.clear();
-        added.clear();
     }
     for line in patch.lines() {
         if line.starts_with("diff --git ") {
@@ -552,17 +553,17 @@ pub struct Workbench {
     changes_view: changes_ui::ChangesView,
     picked: [FileSelection; 4],
     selected: Option<(String, bool, Option<String>)>,
-    patch: String,
+    patch: Arc<String>,
     rows: Arc<diff_ui::DisplayRows>,
     diff_selected: BTreeSet<usize>,
     diff_loading: bool,
     diff_generation: u64,
     diff_requested: Instant,
     diff_cache: VecDeque<diff_loader::Cached>,
-    highlighted: Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>,
+    highlighted: Arc<diff_loader::Highlights>,
     unified: bool,
     difference: usize,
-    diff_vertical: f32,
+    diff_vertical: [f32; 3],
     diff_split: f32,
     log: Vec<Commit>,
     graph: Vec<crate::graph::Row>,
@@ -690,7 +691,7 @@ impl Workbench {
             changes_view: Default::default(),
             picked: Default::default(),
             selected: None,
-            patch: String::new(),
+            patch: Arc::default(),
             rows: Arc::default(),
             diff_selected: BTreeSet::new(),
             diff_loading: false,
@@ -700,7 +701,7 @@ impl Workbench {
             highlighted: Arc::default(),
             unified: false,
             difference: 0,
-            diff_vertical: 0.0,
+            diff_vertical: [0.0; 3],
             diff_split: 0.5,
             log: Vec::new(),
             graph: Vec::new(),
@@ -826,7 +827,7 @@ impl Workbench {
             self.selected = None;
             self.rows = Arc::default();
             self.highlighted = Arc::default();
-            self.patch.clear();
+            self.patch = Arc::default();
             self.log_commit.clear();
             self.log_loader.cancel();
             self.push_commit.clear();
@@ -874,7 +875,7 @@ impl Workbench {
                 self.selected = None;
                 self.rows = Arc::default();
                 self.highlighted = Arc::default();
-                self.patch.clear();
+                self.patch = Arc::default();
             }
         }
         let state = self.state.as_ref().unwrap();
@@ -962,69 +963,64 @@ impl Workbench {
         commit: Option<String>,
         source: diff_loader::Source,
     ) {
-        // Keep only a few recently viewed diffs. Cached text is read-only until
-        // Git revalidates it; external edits and index changes are never trusted.
-        if !self.diff_loading && !self.rows.is_empty() {
-            if let (Some(root), Some(selection)) = (self.root(), self.selected.clone()) {
-                let bytes = self.patch.len() + self.rows.bytes
-                    + self
-                        .highlighted
-                        .iter()
-                        .flat_map(|(left, right)| [left, right])
-                        .map(|job| {
-                            std::mem::size_of::<egui::text::LayoutJob>()
-                                + job.text.len()
-                                + job.sections.len()
-                                    * std::mem::size_of::<egui::text::LayoutSection>()
-                        })
-                        .sum::<usize>();
-                self.diff_cache
-                    .retain(|entry| entry.root != root || entry.selection != selection);
-                if bytes <= 8 * 1024 * 1024 {
+        const CACHE_LIMIT: usize = 8 * 1024 * 1024;
+        let selection = (file, staged, commit);
+        let same_file = self.selected.as_ref() == Some(&selection);
+        if !same_file {
+            let root = self.state.as_ref().map(|state| &state.root);
+            let cached = self.diff_cache.iter().position(|entry| {
+                Some(&entry.root) == root && entry.selection == selection
+            }).and_then(|index| self.diff_cache.remove(index));
+
+            // Even a preview can be revisited before Git finishes. Its text
+            // stays read-only and every selection gets a new verification.
+            let mut bytes = self.patch.capacity() + self.rows.bytes;
+            if !self.rows.is_empty() && bytes <= CACHE_LIMIT {
+                if let (Some(root), Some(previous)) = (root, self.selected.take()) {
+                    let highlighted = if bytes + self.highlighted.bytes <= CACHE_LIMIT {
+                        bytes += self.highlighted.bytes;
+                        self.highlighted.clone()
+                    } else {
+                        Arc::default()
+                    };
                     while self.diff_cache.len() >= 10
-                        || self
-                            .diff_cache
-                            .iter()
-                            .map(|entry| entry.bytes)
-                            .sum::<usize>()
-                            + bytes
-                            > 8 * 1024 * 1024
+                        || self.diff_cache.iter().map(|entry| entry.bytes).sum::<usize>() + bytes > CACHE_LIMIT
                     {
                         self.diff_cache.pop_front();
                     }
                     self.diff_cache.push_back(diff_loader::Cached {
-                        root,
-                        selection,
-                        patch: std::mem::take(&mut self.patch),
+                        root: root.clone(),
+                        selection: previous,
+                        patch: self.patch.clone(),
                         rows: self.rows.clone(),
-                        highlighted: self.highlighted.clone(),
+                        highlighted,
                         bytes,
                     });
                 }
             }
+            if let Some(cached) = cached {
+                self.patch = cached.patch;
+                self.rows = cached.rows;
+                self.highlighted = cached.highlighted;
+            } else {
+                self.patch = Arc::default();
+                self.rows = Arc::default();
+                self.highlighted = Arc::default();
+            }
         }
-        let same_file = self.selected.as_ref().is_some_and(|selected| {
-            selected.0 == file && selected.1 == staged && selected.2 == commit
-        });
         self.diff_selected.clear();
         self.conflict = None;
-        self.selected = Some((file, staged, commit));
-        self.rows = Arc::default();
-        self.highlighted = Arc::default();
-        self.patch.clear();
-        if let Some(index) = self.diff_cache.iter().position(|entry| {
-            Some(&entry.root) == self.state.as_ref().map(|state| &state.root)
-                && Some(&entry.selection) == self.selected.as_ref()
-        }) {
-            let cached = &self.diff_cache[index];
-            self.patch = cached.patch.clone();
-            self.rows = cached.rows.clone();
-            self.highlighted = cached.highlighted.clone();
+        self.selected = Some(selection);
+        if self.rows.is_empty() {
+            let (patch, rows) = self.diff_loader.immediate(&source).unwrap_or_default();
+            self.patch = Arc::new(patch);
+            self.rows = rows;
         }
         self.diff_requested = Instant::now();
         self.diff_loading = true;
-        self.diff_generation = self.diff_loader.request(source);
-        if self.highlighted.is_empty() && !self.rows.is_empty() {
+        let visible = (!self.rows.is_empty()).then(|| (self.patch.clone(), self.rows.clone()));
+        self.diff_generation = self.diff_loader.queue(source, visible);
+        if self.highlighted.jobs.len() < self.rows.len() {
             if let Some((file, _, _)) = &self.selected {
                 self.diff_loader.highlight(self.diff_generation, file, &self.rows);
             }
@@ -1032,7 +1028,7 @@ impl Workbench {
         if !same_file {
             self.changes_view.reveal_selection = self.selected.as_ref().is_some_and(|item| item.2.is_none());
             self.difference = 0;
-            self.diff_vertical = 0.0;
+            self.diff_vertical = [0.0; 3];
         }
     }
     fn display_diff(&mut self, file: String, patch: String, staged: bool, commit: Option<String>) {
@@ -1040,13 +1036,13 @@ impl Workbench {
         self.begin_diff(file, staged, commit, source);
     }
     fn show_diff_rows(&mut self, patch: String, rows: Arc<diff_ui::DisplayRows>) {
-        if self.patch == patch {
+        if Arc::ptr_eq(&self.rows, &rows) || self.patch.as_str() == patch {
             // Keep the same row identity, pending colors, and line choices.
             return;
         }
         self.diff_selected.clear();
         self.highlighted = Arc::default();
-        self.patch = patch;
+        self.patch = Arc::new(patch);
         self.rows = rows;
         if let Some((file, _, _)) = &self.selected {
             self.diff_loader.highlight(self.diff_generation, file, &self.rows);
@@ -1080,7 +1076,7 @@ impl Workbench {
                     self.diff_selected.clear();
                     self.rows = Arc::default();
                     self.highlighted = Arc::default();
-                    self.patch = error.clone();
+                    self.patch = Arc::new(error.clone());
                     self.error = error;
                 }
             }
@@ -1106,7 +1102,7 @@ impl Workbench {
                     self.conflict_chunk = 0;
                     self.rows = Arc::default();
                     self.highlighted = Arc::default();
-                    self.patch.clear();
+                    self.patch = Arc::default();
                     self.diff_selected.clear();
                     self.selected = Some((versions.file.clone(), false, None));
                     self.conflict = Some(versions);
@@ -2341,6 +2337,9 @@ impl eframe::App for Workbench {
             if !self.focused_diff && self.commit_visible {
                 self.commit_panel(ctx);
             }
+            if self.diff_loading && self.rows.is_empty() {
+                self.receive_diff();
+            }
             self.diff_panel(ctx);
         }
         if self.pending_tab_read && !self.busy {
@@ -2490,6 +2489,9 @@ impl eframe::App for Workbench {
                     }
                 }
             }
+        }
+        if self.diff_loader.dispatch() {
+            ctx.request_repaint();
         }
     }
     fn save(&mut self, storage: &mut dyn eframe::Storage) {

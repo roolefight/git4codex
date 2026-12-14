@@ -103,6 +103,15 @@ impl Previews {
         let _ = self.wake.try_send(());
     }
 
+    pub fn try_small(&self, root: &Path, file: &str, staged: bool) -> Option<String> {
+        let cache = self.cache.try_lock().ok()?;
+        if cache.root != root {
+            return None;
+        }
+        let patch = cache.patches.get(&(file.into(), staged))?;
+        (patch.len() <= 4096 && patch.lines().take(65).count() <= 64).then(|| patch.clone())
+    }
+
     pub fn get(&self, root: &Path, file: &str, staged: bool) -> Option<String> {
         let cache = self.cache.lock().unwrap();
         (cache.root == root)
@@ -135,40 +144,44 @@ fn batch(
     if !success {
         return Err("Preview unavailable".into());
     }
-    let output = String::from_utf8(bytes).map_err(|_| "Non-UTF-8 preview")?;
-    if output.is_empty() {
+    if bytes.is_empty() {
         return Ok(BTreeMap::new());
     }
-    // The NUL-delimited raw records identify paths without parsing quoted patch
-    // headers. Git emits raw records and patches in the same order.
-    let (raw, patches) = output.split_once("\0\0").ok_or("Incomplete preview")?;
-    let fields: Vec<_> = raw.split('\0').collect();
-    let starts: Vec<_> = std::iter::once(0)
-        .chain(
-            patches
-                .match_indices("\ndiff --git ")
-                .map(|(offset, _)| offset + 1),
-        )
-        .chain(std::iter::once(patches.len()))
-        .collect();
-    if fields.len() % 2 != 0
-        || fields.len() / 2 != starts.len() - 1
-        || !patches.starts_with("diff --git ")
-    {
+    // Keep raw paths paired with patches before decoding. A non-UTF-8 file
+    // must not discard the preloaded diffs for the rest of the repository.
+    let boundary = bytes
+        .windows(2)
+        .position(|w| w == b"\0\0")
+        .ok_or("Incomplete preview")?;
+    let fields: Vec<_> = bytes[..boundary].split(|b| *b == 0).collect();
+    let patches = &bytes[boundary + 2..];
+    let mut starts = Vec::new();
+    let mut offset = 0;
+    for line in patches.split_inclusive(|b| *b == b'\n') {
+        if line.starts_with(b"diff --git ") {
+            starts.push(offset);
+        }
+        offset += line.len();
+    }
+    if fields.len() != starts.len() * 2 || starts.first() != Some(&0) {
         return Err("Ambiguous preview; use a single-file diff".into());
     }
-    fields
-        .chunks_exact(2)
-        .zip(starts.windows(2))
-        .map(|(record, range)| {
-            if !record[0].starts_with(':')
-                || !matches!(record[0].as_bytes().last(), Some(b'M' | b'A' | b'D' | b'T'))
-            {
-                return Err("Unsupported preview record".into());
-            }
-            Ok((record[1].to_owned(), patches[range[0]..range[1]].to_owned()))
-        })
-        .collect()
+    starts.push(patches.len());
+    let mut result = BTreeMap::new();
+    for (record, range) in fields.chunks_exact(2).zip(starts.windows(2)) {
+        if !record[0].starts_with(b":")
+            || !matches!(record[0].last(), Some(b'M' | b'A' | b'D' | b'T'))
+        {
+            return Err("Unsupported preview record".into());
+        }
+        if let (Ok(path), Ok(patch)) = (
+            std::str::from_utf8(record[1]),
+            std::str::from_utf8(&patches[range[0]..range[1]]),
+        ) {
+            result.insert(path.to_owned(), patch.to_owned());
+        }
+    }
+    Ok(result)
 }
 
 #[cfg(test)]
@@ -209,8 +222,25 @@ mod tests {
             assert_eq!(patches.len(), if staged { 1 } else { 4 });
             for (file, patch) in patches {
                 assert_eq!(patch, diff(root, &file, staged, None).unwrap());
+                // Also compare with the normal Git launcher on Windows.
+                let mut args = vec![
+                    "-c", "color.ui=false", "diff", "--no-ext-diff",
+                    "--no-textconv", "--no-renames", "--unified=12",
+                ];
+                if staged {
+                    args.push("--cached");
+                }
+                args.extend(["--", &file]);
+                assert_eq!(patch, run(root, &args).unwrap());
             }
         }
+        fs::write(root.join("space name.ts"), b"legacy text: \xff\xfe\n").unwrap();
+        let remaining = batch(root, false, &|| false).unwrap();
+        assert!(!remaining.contains_key("space name.ts"));
+        assert_eq!(
+            remaining["中文.md"],
+            diff(root, "中文.md", false, None).unwrap()
+        );
         assert!(batch(root, false, &|| true).is_err());
     }
 }

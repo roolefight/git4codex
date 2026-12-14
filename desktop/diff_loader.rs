@@ -12,15 +12,42 @@ pub(super) enum Source {
 pub(super) enum Loaded {
     Preview(String, Arc<DisplayRows>),
     Text(String, Arc<DisplayRows>),
-    Highlighted(Arc<DisplayRows>, Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>),
+    Highlighted(Arc<DisplayRows>, Arc<Highlights>),
+}
+
+#[derive(Default)]
+pub(super) struct Highlights {
+    pub jobs: Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>,
+    pub bytes: usize,
+}
+
+impl Highlights {
+    fn new(jobs: Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>) -> Self {
+        let bytes = jobs.capacity() * 2 * std::mem::size_of::<egui::text::LayoutJob>()
+            + jobs
+                .iter()
+                .flat_map(|(a, b)| [a, b])
+                .map(|job| {
+                    job.text.capacity()
+                        + job.sections.capacity() * std::mem::size_of::<egui::text::LayoutSection>()
+                })
+                .sum::<usize>();
+        Self { jobs, bytes }
+    }
+}
+
+struct Read {
+    id: u64,
+    source: Source,
+    visible: Option<(Arc<String>, Arc<DisplayRows>)>,
 }
 
 pub(super) struct Cached {
     pub root: PathBuf,
     pub selection: (String, bool, Option<String>),
-    pub patch: String,
+    pub patch: Arc<String>,
     pub rows: Arc<DisplayRows>,
-    pub highlighted: Arc<Vec<(egui::text::LayoutJob, egui::text::LayoutJob)>>,
+    pub highlighted: Arc<Highlights>,
     pub bytes: usize,
 }
 
@@ -30,7 +57,8 @@ type HighlightRequest = (u64, String, Arc<DisplayRows>);
 // diffs behind repository refreshes or remote operations.
 pub(super) struct Loader {
     pub previews: Arc<git::diff_preview::Previews>,
-    pending: Arc<Mutex<Option<(u64, Source)>>>,
+    next: Option<Read>,
+    pending: Arc<Mutex<Option<Read>>>,
     generation: Arc<AtomicU64>,
     wake: mpsc::SyncSender<()>,
     preview_pending: Arc<Mutex<Option<(u64, Source)>>>,
@@ -42,7 +70,7 @@ pub(super) struct Loader {
 
 impl Loader {
     pub fn new(context: egui::Context) -> Self {
-        let pending = Arc::new(Mutex::new(None::<(u64, Source)>));
+        let pending = Arc::new(Mutex::new(None::<Read>));
         let generation = Arc::new(AtomicU64::new(0));
         let (wake, requests) = mpsc::sync_channel(1);
         let (results, receive) = mpsc::channel();
@@ -105,25 +133,27 @@ impl Loader {
                     )))
                     .expect("Bundled syntax definitions")
                 });
-                if let Some(lines) = highlight::lines(&file, &rows, syntax, &theme, cancelled) {
+                highlight::lines(&file, &rows, syntax, &theme, cancelled, |jobs| {
                     if cancelled() {
-                        continue;
+                        return;
                     }
-                    if highlight_results
-                        .send((id, Ok(Loaded::Highlighted(rows, Arc::new(lines)))))
-                        .is_err()
-                    {
-                        break;
+                    let reply = Loaded::Highlighted(rows.clone(), Arc::new(Highlights::new(jobs)));
+                    if highlight_results.send((id, Ok(reply))).is_ok() {
+                        highlight_context.request_repaint();
                     }
-                    highlight_context.request_repaint();
-                }
+                });
             }
         });
         let queued = pending.clone();
         let current = generation.clone();
         std::thread::spawn(move || {
             while requests.recv().is_ok() {
-                let Some((id, source)) = queued.lock().unwrap().take() else {
+                let Some(Read {
+                    id,
+                    source,
+                    visible,
+                }) = queued.lock().unwrap().take()
+                else {
                     continue;
                 };
                 let cancelled = || current.load(Ordering::Relaxed) != id;
@@ -147,14 +177,14 @@ impl Loader {
                         continue;
                     }
                 };
-                let (patch, rows) = prepare(patch);
+                let (patch, rows) = match visible {
+                    Some((known, rows)) if known.as_str() == patch => (patch, rows),
+                    _ => prepare(patch),
+                };
                 if cancelled() {
                     continue;
                 }
-                if results
-                    .send((id, Ok(Loaded::Text(patch, rows))))
-                    .is_err()
-                {
+                if results.send((id, Ok(Loaded::Text(patch, rows)))).is_err() {
                     break;
                 }
                 context.request_repaint();
@@ -166,6 +196,7 @@ impl Loader {
             preview_wake,
             highlights,
             highlight_wake,
+            next: None,
             pending,
             generation,
             wake,
@@ -191,18 +222,62 @@ impl Loader {
         let _ = self.highlight_wake.try_send(());
     }
 
-    pub fn request(&self, source: Source) -> u64 {
-        let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
-        *self.preview_pending.lock().unwrap() = match &source {
-            Source::File(root, file, staged, None) => {
-                Some((id, Source::File(root.clone(), file.clone(), *staged, None)))
-            }
-            Source::Untracked(root, file) => Some((id, Source::Untracked(root.clone(), file.clone()))),
-            _ => None,
+    // A warm, small patch can be shown in the click frame. Never wait for
+    // the batch mutex, touch the filesystem, or parse large input here.
+    pub fn immediate(&self, source: &Source) -> Option<(String, Arc<DisplayRows>)> {
+        let Source::File(root, file, staged, None) = source else {
+            return None;
         };
-        let _ = self.preview_wake.try_send(());
-        *self.pending.lock().unwrap() = Some((id, source));
+        self.previews.try_small(root, file, *staged).map(prepare)
+    }
+
+    pub fn queue(
+        &mut self,
+        source: Source,
+        visible: Option<(Arc<String>, Arc<DisplayRows>)>,
+    ) -> u64 {
+        let id = self.generation.fetch_add(1, Ordering::Relaxed) + 1;
+        if visible.is_none() {
+            let preview = match &source {
+                Source::File(root, file, staged, None) => {
+                    Some(Source::File(root.clone(), file.clone(), *staged, None))
+                }
+                Source::Untracked(root, file) => {
+                    Some(Source::Untracked(root.clone(), file.clone()))
+                }
+                _ => None,
+            };
+            if let Some(preview) = preview {
+                *self.preview_pending.lock().unwrap() = Some((id, preview));
+                let _ = self.preview_wake.try_send(());
+            }
+        }
+        self.next = Some(Read {
+            id,
+            source,
+            visible,
+        });
+        id
+    }
+
+    // Multiple selections and snapshot refreshes can happen during one UI
+    // pass. Launch only the last verification, without adding a timer.
+    pub fn dispatch(&mut self) -> bool {
+        let Some(read) = self.next.take() else {
+            return false;
+        };
+        if self.generation.load(Ordering::Relaxed) != read.id {
+            return false;
+        }
+        *self.pending.lock().unwrap() = Some(read);
         let _ = self.wake.try_send(());
+        true
+    }
+
+    #[cfg(test)]
+    fn request(&mut self, source: Source) -> u64 {
+        let id = self.queue(source, None);
+        self.dispatch();
         id
     }
 }
@@ -227,7 +302,7 @@ mod tests {
     fn measure_repository_file_switches() {
         let root = PathBuf::from(std::env::var_os("GITFROMIDEA_BENCH_REPOSITORY").unwrap());
         let files = git::run(&root, &["diff", "--name-only", "-z", "--no-ext-diff"]).unwrap();
-        let loader = Loader::new(egui::Context::default());
+        let mut loader = Loader::new(egui::Context::default());
         if std::env::var_os("GITFROMIDEA_BENCH_PRELOAD").is_some() {
             loader.previews.warm(&Snapshot {
                 root: root.clone(),
@@ -291,11 +366,9 @@ mod tests {
 
     #[test]
     fn newest_selection_replaces_pending_diff_and_text_precedes_highlighting() {
-        let loader = Loader::new(egui::Context::default());
+        let mut loader = Loader::new(egui::Context::default());
         for index in 0..100 {
-            loader.request(Source::Patch(
-                format!("@@ -1 +1 @@\n-old\n+{index}\n"),
-            ));
+            loader.request(Source::Patch(format!("@@ -1 +1 @@\n-old\n+{index}\n")));
         }
         let id = loader.request(Source::Patch(
             "@@ -1 +1 @@\n-old\n+const selected = true;\n".into(),
@@ -316,12 +389,70 @@ mod tests {
                 }
                 Loaded::Highlighted(_, lines) => {
                     assert!(text_seen);
-                    assert!(!lines.is_empty());
+                    assert!(!lines.jobs.is_empty());
                     break;
                 }
             }
         }
         assert_ne!(loader.cancel(), id);
+    }
+
+    #[test]
+    fn frame_verifies_only_last_selection_and_reuses_matching_rows() {
+        let mut loader = Loader::new(egui::Context::default());
+        let (patch, rows) = prepare("@@ -1 +1 @@\n-old\n+new\n".into());
+        let patch = Arc::new(patch);
+        let previous = || Some((patch.clone(), rows.clone()));
+        loader.queue(Source::Patch("discard".into()), None);
+        let last = loader.queue(Source::Patch(patch.as_ref().clone()), previous());
+        assert!(loader.receive.try_recv().is_err());
+        assert!(loader.dispatch());
+        assert!(!loader.dispatch());
+        let (id, result) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(id, last);
+        let Loaded::Text(_, verified) = result.unwrap() else {
+            panic!("Expected verified text")
+        };
+        assert!(Arc::ptr_eq(&verified, &rows));
+
+        loader.queue(
+            Source::Patch("@@ -1 +1 @@\n-old\n+updated\n".into()),
+            previous(),
+        );
+        assert!(loader.dispatch());
+        let (_, result) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
+        let Loaded::Text(_, updated) = result.unwrap() else {
+            panic!("Expected changed text")
+        };
+        assert!(!Arc::ptr_eq(&updated, &rows));
+        assert_eq!(updated[1].right.as_ref().unwrap().1, "updated");
+        loader.queue(Source::Patch("cancelled".into()), previous());
+        loader.cancel();
+        assert!(!loader.dispatch());
+    }
+
+    #[test]
+    fn gives_the_first_screen_colors_before_finishing_a_large_file() {
+        let loader = Loader::new(egui::Context::default());
+        let id = loader.cancel();
+        let (_, rows) = prepare(format!(
+            "@@ -0,0 +1,500 @@\n{}",
+            "+const item = true;\n".repeat(500)
+        ));
+        loader.highlight(id, "large.ts", &rows);
+        for expected in [64, rows.len()] {
+            let (generation, reply) = loader
+                .receive
+                .recv_timeout(Duration::from_secs(10))
+                .unwrap();
+            let Loaded::Highlighted(source, lines) = reply.unwrap() else {
+                panic!("Expected highlights")
+            };
+            assert_eq!(generation, id);
+            assert!(Arc::ptr_eq(&rows, &source));
+            assert_eq!(lines.jobs.len(), expected);
+            assert!(lines.bytes > 0);
+        }
     }
 
     #[test]
@@ -333,11 +464,13 @@ mod tests {
         // No Git result is needed to color the visible preview.
         loader.highlight(id, "sample.ts", &preview);
         let (generation, reply) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
-        let Loaded::Highlighted(rows, lines) = reply.unwrap() else { panic!("Expected highlights") };
+        let Loaded::Highlighted(rows, lines) = reply.unwrap() else {
+            panic!("Expected highlights")
+        };
         assert_eq!(generation, id);
         assert!(Arc::ptr_eq(&rows, &preview));
         assert!(!Arc::ptr_eq(&rows, &verified));
-        assert!(!lines.is_empty());
+        assert!(!lines.jobs.is_empty());
         loader.cancel();
         loader.highlight(id, "sample.ts", &preview);
         assert!(loader.highlights.lock().unwrap().is_none());
@@ -351,8 +484,9 @@ mod tests {
         git::run(root, &["config", "core.autocrlf", "false"]).unwrap();
         std::fs::write(root.join("example.ts"), "const value = 'staged';\n").unwrap();
         git::run(root, &["add", "example.ts"]).unwrap();
-        let loader = Loader::new(egui::Context::default());
-        let read = |staged| {
+        let mut loader = Loader::new(egui::Context::default());
+        let previews = loader.previews.clone();
+        let mut read = |staged| {
             let id = loader.request(Source::File(
                 root.to_owned(),
                 "example.ts".into(),
@@ -373,7 +507,7 @@ mod tests {
             }
         };
         std::fs::write(root.join("example.ts"), "const value = 'working';\n").unwrap();
-        loader.previews.warm(&Snapshot {
+        previews.warm(&Snapshot {
             root: root.to_owned(),
             changes: vec![git::Change {
                 path: "example.ts".into(),
@@ -384,17 +518,27 @@ mod tests {
             ..Default::default()
         });
         let started = Instant::now();
-        while loader.previews.get(root, "example.ts", false).is_none() {
+        while previews.get(root, "example.ts", false).is_none() {
             assert!(started.elapsed() < Duration::from_secs(10));
             std::thread::sleep(Duration::from_millis(10));
         }
+        assert!(
+            previews
+                .try_small(root, "example.ts", false)
+                .unwrap()
+                .contains("+const value = 'working'")
+        );
+        assert!(
+            previews
+                .try_small(&root.join("other"), "example.ts", false)
+                .is_none()
+        );
         assert!(read(false).contains("+const value = 'working'"));
         std::fs::write(root.join("example.ts"), "const value = 'external edit';\n").unwrap();
         // The immediate preview may be stale; the authoritative Text result
         // must reflect external edits before the UI enables line operations.
         assert!(
-            loader
-                .previews
+            previews
                 .get(root, "example.ts", false)
                 .unwrap()
                 .contains("+const value = 'working'")

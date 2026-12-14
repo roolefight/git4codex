@@ -1,105 +1,167 @@
 use super::*;
 
-// Compute file-wide geometry once on the reader thread. Pointer motion and
-// scrolling should only lay out the lines currently on screen.
+use std::ops::Range;
+
+const ROW_HEIGHT: f32 = 24.0;
+const MODIFIED_LINE: Color32 = Color32::from_rgb(40, 53, 65);
+
+// Each editor has its own visual line numbers. Both maps refer back to the
+// original patch rows for staging, reviews and syntax highlighting.
 #[derive(Default)]
 pub(super) struct DisplayRows {
     lines: Vec<DiffRow>,
     width: f32,
+    gutter: f32,
     blocks: Vec<DiffBlock>,
+    sides: [Vec<usize>; 2],
     unified: Vec<(usize, bool)>,
-    hunks: [Vec<usize>; 2],
     pub(super) bytes: usize,
 }
 
 impl std::ops::Deref for DisplayRows {
     type Target = [DiffRow];
-    fn deref(&self) -> &Self::Target { &self.lines }
+    fn deref(&self) -> &Self::Target {
+        &self.lines
+    }
+}
+
+struct DiffBlock {
+    rows: Range<usize>,
+    sides: [Range<usize>; 2],
+    unified: Range<usize>,
+    kind: char,
+}
+
+impl DiffBlock {
+    fn color(&self) -> Color32 {
+        match self.kind {
+            '+' => ADDED,
+            '-' => REMOVED,
+            _ => MODIFIED_LINE,
+        }
+    }
 }
 
 impl DisplayRows {
     pub(super) fn new(lines: Vec<DiffRow>) -> Self {
         let mut unified = Vec::with_capacity(lines.len());
-        let mut hunks = [Vec::new(), Vec::new()];
+        let mut sides = [Vec::new(), Vec::new()];
+        let mut blocks = Vec::new();
         let mut width = 0.0_f32;
+        let mut max_line = 1;
         let mut bytes = lines.capacity() * std::mem::size_of::<DiffRow>();
-        for (index, row) in lines.iter().enumerate() {
-            if row.kind == '@' {
-                hunks[0].push(index);
-                hunks[1].push(unified.len());
-            }
-            if row.kind == 'M' {
-                unified.push((index, true));
-            }
-            unified.push((index, matches!(row.kind, '-' | '@' | 'F')));
-            for (_, text) in [&row.left, &row.right].into_iter().flatten() {
+        for row in &lines {
+            for (number, text) in [&row.left, &row.right].into_iter().flatten() {
                 bytes += text.capacity();
+                max_line = max_line.max(*number);
+                if *number == 0 {
+                    continue;
+                }
                 let length = if text.is_ascii() {
                     text.len() as f32 * 8.4
                 } else {
-                    text.chars().map(|c| if c.is_ascii() { 8.4 } else { 14.0 }).sum::<f32>()
+                    text.chars()
+                        .map(|c| if c.is_ascii() { 8.4 } else { 14.0 })
+                        .sum::<f32>()
                 };
-                width = width.max(86.0 + length);
+                width = width.max(length);
             }
         }
-        let blocks = change_blocks(&lines);
+        let mut index = 0;
+        while index < lines.len() {
+            if !matches!(lines[index].kind, 'M' | '+' | '-') {
+                sides[0].push(index);
+                sides[1].push(index);
+                unified.push((index, matches!(lines[index].kind, '@' | 'F')));
+                index += 1;
+                continue;
+            }
+            let start = index;
+            let first = unified.len();
+            let old = sides[0].len();
+            let new = sides[1].len();
+            while index < lines.len() && matches!(lines[index].kind, 'M' | '+' | '-') {
+                if lines[index].left.is_some() {
+                    sides[0].push(index);
+                }
+                if lines[index].right.is_some() {
+                    sides[1].push(index);
+                }
+                index += 1;
+            }
+            let left = old..sides[0].len();
+            let right = new..sides[1].len();
+            unified.extend(sides[0][left.clone()].iter().map(|&i| (i, true)));
+            unified.extend(sides[1][right.clone()].iter().map(|&i| (i, false)));
+            let kind = if left.is_empty() {
+                '+'
+            } else if right.is_empty() {
+                '-'
+            } else {
+                'M'
+            };
+            blocks.push(DiffBlock {
+                rows: start..index,
+                sides: [left, right],
+                unified: first..unified.len(),
+                kind,
+            });
+        }
         bytes += blocks.capacity() * std::mem::size_of::<DiffBlock>()
             + unified.capacity() * std::mem::size_of::<(usize, bool)>()
-            + (hunks[0].capacity() + hunks[1].capacity()) * std::mem::size_of::<usize>();
-        Self { lines, width, blocks, unified, hunks, bytes }
+            + (sides[0].capacity() + sides[1].capacity()) * std::mem::size_of::<usize>();
+        let gutter = 36.0 + 8.5 * (max_line.ilog10() + 1).max(2) as f32;
+        Self {
+            lines,
+            width: width + gutter + 16.0,
+            gutter,
+            blocks,
+            sides,
+            unified,
+            bytes,
+        }
     }
-}
 
-struct DiffBlock {
-    rows: std::ops::Range<usize>,
-    left: std::ops::Range<usize>,
-    right: std::ops::Range<usize>,
-    kind: char,
-}
-
-// One connector per continuous change, rather than one triangle per line.
-fn change_blocks(rows: &[DiffRow]) -> Vec<DiffBlock> {
-    let mut blocks = Vec::new();
-    let mut index = 0;
-    while index < rows.len() {
-        if !matches!(rows[index].kind, 'M' | '+' | '-') {
-            index += 1;
-            continue;
-        }
-        let start = index;
-        while index < rows.len() && matches!(rows[index].kind, 'M' | '+' | '-') {
-            index += 1;
-        }
-        let span = |left: bool| {
-            let mut present = (start..index).filter(|i| {
-                if left {
-                    rows[*i].left.is_some()
-                } else {
-                    rows[*i].right.is_some()
-                }
-            });
-            match present.next() {
-                Some(first) => first..present.last().map_or(first + 1, |i| i + 1),
-                None => start..start,
-            }
+    // BaseSyncScrollable maps unchanged regions exactly, and stops at the
+    // shorter edge inside a replacement. Equal offsets need not mean equal lines.
+    fn transfer(&self, side: usize, line: usize) -> usize {
+        let i = self.blocks.partition_point(|b| b.sides[side].end < line);
+        let Some(block) = self.blocks.get(i) else {
+            return self.sides[1 - side]
+                .len()
+                .saturating_sub(self.sides[side].len().saturating_sub(line));
         };
-        let left = span(true);
-        let right = span(false);
-        let kind = if left.is_empty() {
-            '+'
-        } else if right.is_empty() {
-            '-'
+        let from = &block.sides[side];
+        let to = &block.sides[1 - side];
+        if line <= from.start {
+            return to.start - (from.start - line);
+        }
+        if line == from.end {
+            return to.end;
+        }
+        (to.start + line - from.start).min(to.end)
+    }
+
+    fn sync_offset(&self, side: usize, y: f32, height: f32) -> f32 {
+        let anchor = (height / 3.0).min(y);
+        let line = ((y + anchor) / ROW_HEIGHT) as usize;
+        let mapped = self.transfer(side, line);
+        let correction = if mapped == self.transfer(side, line + 1) {
+            0.0
         } else {
-            'M'
+            (y + anchor) % ROW_HEIGHT
         };
-        blocks.push(DiffBlock {
-            rows: start..index,
-            left,
-            right,
-            kind,
-        });
+        let max = (self.sides[1 - side].len() as f32 * ROW_HEIGHT - height).max(0.0);
+        (mapped as f32 * ROW_HEIGHT + correction - anchor).clamp(0.0, max)
     }
-    blocks
+}
+
+struct ColumnOutput {
+    viewport: egui::Rect,
+    origin: f32,
+    scroll: f32,
+    hunk: Option<usize>,
+    comment: Option<u32>,
 }
 
 impl Workbench {
@@ -185,7 +247,8 @@ impl Workbench {
                     ui.selectable_value(&mut self.unified, true, tr("Unified"));
                 });
                 if self.diff_loading && !self.rows.is_empty() && wait.is_zero() {
-                    ui.add(egui::Spinner::new().size(14.0)).on_hover_text(tr("正在更新文件差异…"));
+                    ui.add(egui::Spinner::new().size(14.0))
+                        .on_hover_text(tr("正在更新文件差异…"));
                 }
             });
         });
@@ -198,15 +261,15 @@ impl Workbench {
         let historical = self.selected.as_ref().is_some_and(|(_, _, c)| c.is_some());
         let mut stage_selection = false;
         let rows = self.rows.clone();
-        let hunks = &rows.hunks[usize::from(self.unified)];
-        self.difference = self.difference.min(hunks.len().saturating_sub(1));
+        let blocks = &rows.blocks;
+        self.difference = self.difference.min(blocks.len().saturating_sub(1));
         ui.horizontal(|ui| {
             crate::appearance::toolbar(ui);
             ui.set_height(32.0);
             ui.add_space(8.0);
             let previous = ui
                 .add_enabled(
-                    !hunks.is_empty(),
+                    !blocks.is_empty(),
                     crate::appearance::toolbar_icon(
                         egui::include_image!("assets/jetbrains/up_dark.svg"),
                         tr("Previous Difference · Shift+F7"),
@@ -218,7 +281,7 @@ impl Workbench {
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::SHIFT, egui::Key::F7));
             let next = ui
                 .add_enabled(
-                    !hunks.is_empty(),
+                    !blocks.is_empty(),
                     crate::appearance::toolbar_icon(
                         egui::include_image!("assets/jetbrains/down_dark.svg"),
                         tr("Next Difference · F7"),
@@ -228,15 +291,21 @@ impl Workbench {
                 .on_hover_text(tr("Next Difference · F7"))
                 .clicked()
                 || ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::F7));
-            if !hunks.is_empty() && (previous || next) {
+            if !blocks.is_empty() && (previous || next) {
                 self.difference = if previous {
                     self.difference.saturating_sub(1)
                 } else {
-                    (self.difference + 1).min(hunks.len() - 1)
+                    (self.difference + 1).min(blocks.len() - 1)
                 };
-                self.diff_vertical = hunks[self.difference] as f32 * 24.0;
+                let block = &blocks[self.difference];
+                let target = |line: usize| line.saturating_sub(3) as f32 * ROW_HEIGHT;
+                self.diff_vertical = [
+                    target(block.sides[0].start),
+                    target(block.sides[1].start),
+                    target(block.unified.start),
+                ];
             }
-            ui.label(tf("{0} differences", &[("0", format!("{}", hunks.len()))]));
+            ui.label(tf("{0} differences", &[("0", format!("{}", blocks.len()))]));
             if !historical {
                 ui.separator();
                 stage_selection = ui
@@ -293,16 +362,14 @@ impl Workbench {
             self.stage_diff_rows(self.diff_selected.clone(), staged);
             return;
         }
-        let base_offset = self.diff_vertical;
-        let blocks = &rows.blocks;
         let mut action = None;
         let mut comment_line = None;
         if self.unified {
-            let (offset, hunk, line) =
-                self.diff_column(ui, None, base_offset, staged, historical, blocks);
-            self.diff_vertical = offset;
-            action = hunk;
-            comment_line = line;
+            let output =
+                self.diff_column(ui, None, self.diff_vertical[2], staged, historical, blocks);
+            self.diff_vertical[2] = output.scroll;
+            action = output.hunk;
+            comment_line = output.comment;
         } else {
             // DiffSplitter uses a dedicated draggable divider rather than a
             // generic layout gap. Keep both editor viewports at the same height.
@@ -324,8 +391,10 @@ impl Workbench {
                         .clamp(0.2, 0.8);
                 }
             }
-            let mut rows_top = area.top();
-            for left in [true, false] {
+            let mut origins = [0.0; 2];
+            let mut viewports = [area; 2];
+            let mut scrolls = [0.0; 2];
+            for (side, left) in [true, false].into_iter().enumerate() {
                 let rect = if left {
                     egui::Rect::from_min_max(area.min, egui::pos2(split, area.bottom()))
                 } else {
@@ -357,42 +426,61 @@ impl Workbench {
                             "Working tree"
                         }));
                     });
-                rows_top = column.cursor().top();
-                let (offset, hunk, line) = self.diff_column(
+                let output = self.diff_column(
                     &mut column,
                     Some(left),
-                    base_offset,
+                    self.diff_vertical[side],
                     staged,
                     historical,
                     blocks,
                 );
-                if (offset - base_offset).abs() > 0.1 {
-                    self.diff_vertical = offset;
-                }
-                if hunk.is_some() {
-                    action = hunk;
-                }
-                if line.is_some() {
-                    comment_line = line;
+                origins[side] = output.origin;
+                viewports[side] = output.viewport;
+                scrolls[side] = output.scroll;
+                action = action.or(output.hunk);
+                comment_line = comment_line.or(output.comment);
+            }
+            // Only the editor that received the scroll drives the other one.
+            // A clamp after resizing a short document must not pull its peer back.
+            for side in 0..2 {
+                let moved = (scrolls[side] - self.diff_vertical[side]).abs() > 0.1;
+                if moved && ui.rect_contains_pointer(viewports[side]) && !drag.dragged() {
+                    scrolls[1 - side] =
+                        rows.sync_offset(side, scrolls[side], viewports[side].height());
+                    ctx.request_repaint();
+                    break;
                 }
             }
-            let painter = ui
-                .painter()
-                .with_clip_rect(divider.intersect(ui.clip_rect()));
-            painter.rect_filled(divider, 0.0, Color32::from_rgb(37, 38, 42));
+            self.diff_vertical[..2].copy_from_slice(&scrolls);
+            let mut clip = divider.intersect(ui.clip_rect());
+            clip.min.y = clip.top().max(viewports[0].top());
+            ui.painter().rect_filled(divider, 0.0, PANEL);
+            let painter = ui.painter().with_clip_rect(clip);
+            let position = |side: usize, line: usize| origins[side] + line as f32 * ROW_HEIGHT;
             let first_visible = blocks.partition_point(|block| {
-                rows_top + block.rows.end as f32 * 24.0 - self.diff_vertical < divider.top()
+                (0..2).all(|side| position(side, block.sides[side].end) < clip.top())
             });
             for block in &blocks[first_visible..] {
-                let position = |line: usize| rows_top + line as f32 * 24.0 - self.diff_vertical;
-                if position(block.rows.start) > divider.bottom() { break; }
-                let (a, b) = (position(block.left.start), position(block.left.end));
-                let (c, d) = (position(block.right.start), position(block.right.end));
-                let fill = match block.kind {
-                    '+' => ADDED,
-                    '-' => REMOVED,
-                    _ => Color32::from_rgb(40, 53, 65),
-                };
+                let [left, right] = &block.sides;
+                let (a, b) = (position(0, left.start), position(0, left.end));
+                let (c, d) = (position(1, right.start), position(1, right.end));
+                if a.min(c) > clip.bottom() {
+                    break;
+                }
+                let fill = block.color();
+                for side in 0..2 {
+                    let range = &block.sides[side];
+                    if range.is_empty() {
+                        let viewport = viewports[side];
+                        ui.painter()
+                            .with_clip_rect(viewport.intersect(ui.clip_rect()))
+                            .hline(
+                                viewport.x_range(),
+                                position(side, range.start),
+                                egui::Stroke::new(2.0, fill),
+                            );
+                    }
+                }
                 // DiffDrawUtil.makeCurve uses cubic curves with horizontal
                 // tangents. Render a strip, including zero-height empty sides.
                 let mut mesh = egui::Mesh::default();
@@ -471,34 +559,32 @@ impl Workbench {
         staged: bool,
         historical: bool,
         blocks: &[DiffBlock],
-    ) -> (f32, Option<usize>, Option<u32>) {
+    ) -> ColumnOutput {
         let viewport_width = ui.available_width();
         let width = self.rows.width.max(viewport_width);
         ui.spacing_mut().item_spacing.y = 0.0;
-        let count = if side.is_none() {
-            self.rows.unified.len()
-        } else {
-            self.rows.len()
-        };
+        ui.spacing_mut().scroll = egui::style::ScrollStyle::floating();
+        let side_rows = side.map(|left| &self.rows.sides[usize::from(!left)]);
+        let count = side_rows.map_or(self.rows.unified.len(), Vec::len);
         let mut hunk = None;
         let mut comment_line = None;
         let smoke = std::env::args().any(|arg| arg == "--smoke");
         let output = egui::ScrollArea::both()
-            .scroll_bar_visibility(egui::scroll_area::ScrollBarVisibility::AlwaysVisible)
             .id_salt(("diff-column", side, &self.selected))
             .auto_shrink([false, false])
             .vertical_scroll_offset(vertical)
-            .show_rows(ui, 24.0, count, |ui, range| {
+            .show_rows(ui, ROW_HEIGHT, count, |ui, range| {
                 ui.set_min_width(width);
                 let origin = ui.cursor().top();
                 let first = range.start;
                 for display in range {
-                    let (index, left) = side
-                        .map(|left| (display, left))
-                        .unwrap_or_else(|| self.rows.unified[display]);
+                    let (index, left) = match (side, side_rows) {
+                        (Some(left), Some(indices)) => (indices[display], left),
+                        _ => self.rows.unified[display],
+                    };
                     let row = &self.rows[index];
                     let (rect, response) =
-                        ui.allocate_exact_size(egui::vec2(width, 24.0), egui::Sense::click());
+                        ui.allocate_exact_size(egui::vec2(width, ROW_HEIGHT), egui::Sense::click());
                     if smoke {
                         assert!(
                             (rect.top() - origin - (display - first) as f32 * 24.0).abs() < 0.5,
@@ -555,19 +641,37 @@ impl Workbench {
                         }
                         continue;
                     }
-                    let block = blocks.get(blocks.partition_point(|b| b.rows.end <= index))
+                    let block = blocks
+                        .get(blocks.partition_point(|b| b.rows.end <= index))
                         .filter(|b| b.rows.contains(&index));
                     let line = if left { &row.left } else { &row.right };
-                    let color = match (block.map(|b| b.kind), side, left, line.is_some()) {
-                        (Some('M'), Some(_), _, true) => Color32::from_rgb(40, 53, 65),
-                        (Some('M'), None, true, true) | (Some('-'), _, true, true) => REMOVED,
-                        (Some('M'), None, false, true) | (Some('+'), _, false, true) => ADDED,
+                    let job = self
+                        .highlighted
+                        .jobs
+                        .get(index)
+                        .map(|jobs| if left { &jobs.0 } else { &jobs.1 });
+                    let single = if left { REMOVED } else { ADDED };
+                    let color = match (block, side) {
+                        (Some(_), None) => single,
+                        (Some(block), _)
+                            if block.kind == 'M'
+                                && job.is_some_and(|job| {
+                                    !job.sections.is_empty()
+                                        && job
+                                            .sections
+                                            .iter()
+                                            .all(|s| s.format.background == single)
+                                }) =>
+                        {
+                            single
+                        }
+                        (Some(block), _) => block.color(),
                         _ => BG,
                     };
                     ui.painter().rect_filled(rect, 0.0, color);
                     let gutter = egui::Rect::from_min_max(
                         egui::pos2(ui.clip_rect().left(), rect.top()),
-                        egui::pos2(ui.clip_rect().left() + 76.0, rect.bottom()),
+                        egui::pos2(ui.clip_rect().left() + self.rows.gutter, rect.bottom()),
                     );
                     ui.painter().rect_filled(gutter, 0.0, BG);
                     if let Some((number, _)) = line {
@@ -583,15 +687,22 @@ impl Workbench {
                     // verification, and a different patch clears the choices.
                     if !historical && line.is_some() {
                         if let Some(block) = block {
-                            let block_control = index == block.rows.start
-                                && (side.is_none() || !left || block.right.is_empty());
+                            let block_control = match side {
+                                None => display == block.unified.start,
+                                Some(false) => display == block.sides[1].start,
+                                Some(true) => {
+                                    block.sides[1].is_empty() && display == block.sides[0].start
+                                }
+                            };
                             let hit = egui::Rect::from_min_size(gutter.min, egui::vec2(24.0, 24.0));
                             let hovered = ui.rect_contains_pointer(gutter);
                             let selected = self.diff_selected.contains(&index);
                             let selected_count = if block_control || selected {
                                 self.diff_selected.range(block.rows.clone()).count()
-                            } else { 0 };
-                            let primary_side = side.is_none() || !left || block.right.is_empty();
+                            } else {
+                                0
+                            };
+                            let primary_side = side.is_none() || !left || block.sides[1].is_empty();
                             if block_control
                                 || hovered
                                 || (primary_side && selected && selected_count < block.rows.len())
@@ -642,10 +753,8 @@ impl Workbench {
                     }
                     // Show text as soon as Git returns; syntax coloring must not
                     // delay selection or block the next file request.
-                    let galley = if let Some(jobs) = self.highlighted.get(index) {
-                        ui.fonts_mut(|fonts| {
-                            fonts.layout_job(if left { jobs.0.clone() } else { jobs.1.clone() })
-                        })
+                    let galley = if let Some(job) = job {
+                        ui.fonts_mut(|fonts| fonts.layout_job(job.clone()))
                     } else {
                         let text = if left { &row.left } else { &row.right };
                         ui.painter().layout_no_wrap(
@@ -664,7 +773,7 @@ impl Workbench {
                             .intersect(ui.clip_rect()),
                         )
                         .galley(
-                            rect.left_top() + egui::vec2(84.0, 3.0),
+                            rect.left_top() + egui::vec2(self.rows.gutter + 8.0, 3.0),
                             galley,
                             Color32::WHITE,
                         );
@@ -727,13 +836,20 @@ impl Workbench {
                             ui.close();
                         }
                         if ui.button(tr("Copy Patch")).clicked() {
-                            ui.ctx().copy_text(self.patch.clone());
+                            ui.ctx().copy_text(self.patch.as_ref().clone());
                             ui.close();
                         }
                     });
                 }
+                origin - first as f32 * ROW_HEIGHT
             });
-        (output.state.offset.y, hunk, comment_line)
+        ColumnOutput {
+            viewport: output.inner_rect,
+            origin: output.inner,
+            scroll: output.state.offset.y,
+            hunk,
+            comment: comment_line,
+        }
     }
 }
 
@@ -743,16 +859,55 @@ mod tests {
     #[test]
     fn continuous_changes_form_single_connectors_and_preserve_empty_sides() {
         let rows = diff_rows("@@ -1,2 +1,5 @@\n unchanged\n+first\n+second\n+third\n tail\n");
-        let blocks = change_blocks(&rows);
-        assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].kind, '+');
-        assert!(blocks[0].left.is_empty());
-        assert_eq!(blocks[0].right.len(), 3);
-        assert_eq!(blocks[0].rows.len(), 3);
+        let view = DisplayRows::new(rows);
+        assert_eq!(view.blocks.len(), 1);
+        assert_eq!(view.blocks[0].kind, '+');
+        assert_eq!(view.blocks[0].sides, [2..2, 2..5]);
+        assert_eq!(view.sides[0], [0, 1, 5]);
+        assert_eq!(view.transfer(0, 2), 2);
+        assert_eq!(view.transfer(1, 4), 2);
+        assert_eq!(view.transfer(1, 5), 2);
         let rows = diff_rows("@@ -1,5 +1,2 @@\n unchanged\n-first\n-second\n-third\n tail\n");
-        let blocks = change_blocks(&rows);
-        assert_eq!(blocks.len(), 1);
-        assert!(blocks[0].right.is_empty());
-        assert_eq!(blocks[0].left.len(), 3);
+        let view = DisplayRows::new(rows);
+        assert_eq!(view.blocks[0].sides, [2..5, 2..2]);
+        assert_eq!(view.sides[1], [0, 1, 5]);
+    }
+
+    #[test]
+    fn uneven_replacement_keeps_both_editors_dense_and_maps_to_patch_rows() {
+        let view = DisplayRows::new(diff_rows(
+            "@@ -1,7 +1,4 @@\n start\n-one\n-two\n-three\n-four\n-five\n+two changed\n+five changed\n end\n",
+        ));
+        assert_eq!(view.blocks[0].sides, [2..7, 2..4]);
+        assert_eq!(view.sides[0].len(), 8);
+        assert_eq!(view.sides[1].len(), 5);
+        assert_eq!(
+            view.sides[1][1..]
+                .iter()
+                .map(|&i| view[i].right.as_ref().unwrap().0)
+                .collect::<Vec<_>>(),
+            [1, 2, 3, 4]
+        );
+        assert_eq!(view.sides[0][3], view.sides[1][2]);
+        assert_eq!(view.sides[0][6], view.sides[1][3]);
+        assert_eq!(view.transfer(1, 4), 7);
+        assert_eq!(view.transfer(0, 6), 4);
+        assert_eq!(view.transfer(0, 7), 4);
+        assert_eq!(
+            view.unified[2..9].iter().map(|p| p.1).collect::<Vec<_>>(),
+            [true, true, true, true, true, false, false]
+        );
+    }
+
+    #[test]
+    fn scrolling_in_either_direction_maps_context_after_multiple_changes() {
+        let tail = " tail\n".repeat(100);
+        let view = DisplayRows::new(diff_rows(&format!(
+            "@@ -1,104 +1,106 @@\n a\n+b\n+c\n+d\n e\n-f\n g\n{tail}",
+        )));
+        assert_eq!(view.sync_offset(1, 0.0, 240.0), 0.0);
+        assert_eq!(view.sync_offset(0, 500.0, 240.0), 548.0);
+        assert_eq!(view.sync_offset(1, 548.0, 240.0), 500.0);
+        assert_eq!(view.sync_offset(1, 0.0, 4000.0), 0.0);
     }
 }

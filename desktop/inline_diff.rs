@@ -1,7 +1,11 @@
 use std::ops::Range;
 
 pub fn align_lines(left: &[&str], right: &[&str]) -> Vec<(Option<usize>, Option<usize>)> {
-    if left.is_empty() || right.is_empty() || left.len() * right.len() > 4096 {
+    if (left.len() <= 1 && right.len() <= 1)
+        || left.is_empty()
+        || right.is_empty()
+        || left.len() * right.len() > 4096
+    {
         return (0..left.len().max(right.len()))
             .map(|index| {
                 (
@@ -75,69 +79,158 @@ pub fn align_lines(left: &[&str], right: &[&str]) -> Vec<(Option<usize>, Option<
     pairs
 }
 
-// Find unchanged characters inside a modified line. Large replacements use the
-// exact common prefix/suffix, bounding both memory and comparison work.
-pub fn changed_ranges(left: &str, right: &str) -> (Vec<Range<usize>>, Vec<Range<usize>>) {
-    let a: Vec<_> = left.char_indices().collect();
-    let b: Vec<_> = right.char_indices().collect();
-    let prefix = a.iter().zip(&b).take_while(|(a, b)| a.1 == b.1).count();
-    let suffix = a[prefix..]
+#[derive(Debug, PartialEq)]
+pub struct Change {
+    pub range: Range<usize>,
+    pub one_sided: bool,
+}
+
+// Compare whole identifiers first, then trim equal delimiters between anchors.
+// Offsets are UTF-8 bytes, so the same ranges work for multi-line syntax tokens.
+fn words(text: &str) -> Vec<Range<usize>> {
+    let mut words = Vec::new();
+    let mut start = None;
+    for (i, c) in text.char_indices() {
+        let single = matches!(c, '\u{3400}'..='\u{9fff}' | '\u{3040}'..='\u{30ff}' | '\u{20000}'..='\u{323af}');
+        if !single && (c.is_alphanumeric() || c == '_') {
+            start.get_or_insert(i);
+            continue;
+        }
+        if let Some(first) = start.take() {
+            words.push(first..i);
+        }
+        if single {
+            words.push(i..i + c.len_utf8());
+        }
+    }
+    if let Some(first) = start {
+        words.push(first..text.len());
+    }
+    words
+}
+
+pub fn changed_ranges(left: &str, right: &str) -> [Vec<Change>; 2] {
+    let mut changes = [Vec::new(), Vec::new()];
+    if left == right {
+        return changes;
+    }
+    let a = words(left);
+    let b = words(right);
+    let mut previous = [0, 0];
+    let mut gap = |old: Range<usize>, new: Range<usize>| {
+        let mut x = previous[0]..old.start;
+        let mut y = previous[1]..new.start;
+        previous = [old.end, new.end];
+        let same_delimiter = |(c, d): &(char, char)| c == d && !c.is_alphanumeric() && *c != '_';
+        for (c, _) in left[x.clone()]
+            .chars()
+            .rev()
+            .zip(right[y.clone()].chars().rev())
+            .take_while(same_delimiter)
+        {
+            x.end -= c.len_utf8();
+            y.end -= c.len_utf8();
+        }
+        for (c, _) in left[x.clone()]
+            .chars()
+            .zip(right[y.clone()].chars())
+            .take_while(same_delimiter)
+        {
+            x.start += c.len_utf8();
+            y.start += c.len_utf8();
+        }
+        // When only names change, preserve the operators between them.
+        let old = &left[x.clone()];
+        let new = &right[y.clone()];
+        let delimiter = |c: char| !c.is_alphanumeric() && c != '_';
+        if old.contains(delimiter) && new.contains(delimiter) {
+            let a = words(old);
+            let b = words(new);
+            let separators_match = a.len() == b.len()
+                && a.len() > 1
+                && a.first().unwrap().start == 0
+                && b.first().unwrap().start == 0
+                && a.last().unwrap().end == old.len()
+                && b.last().unwrap().end == new.len()
+                && a.windows(2)
+                    .zip(b.windows(2))
+                    .all(|(p, q)| old[p[0].end..p[1].start] == new[q[0].end..q[1].start]);
+            if separators_match {
+                for (side, spans, base) in [(0, a, x.start), (1, b, y.start)] {
+                    changes[side].extend(spans.into_iter().map(|range| Change {
+                        range: base + range.start..base + range.end,
+                        one_sided: false,
+                    }));
+                }
+                return;
+            }
+        }
+        let one_sided = x.is_empty() || y.is_empty();
+        for (side, range) in [x, y].into_iter().enumerate() {
+            if !range.is_empty() {
+                changes[side].push(Change { range, one_sided });
+            }
+        }
+    };
+
+    // Preserve long common tails when several source lines became one.
+    let suffix = a
         .iter()
         .rev()
-        .zip(b[prefix..].iter().rev())
-        .take_while(|(a, b)| a.1 == b.1)
+        .zip(b.iter().rev())
+        .take_while(|(x, y)| left[(*x).clone()] == right[(*y).clone()])
         .count();
-    let a_end = a.len() - suffix;
-    let b_end = b.len() - suffix;
-    let mut a_changed = vec![false; a.len()];
-    let mut b_changed = vec![false; b.len()];
-    a_changed[prefix..a_end].fill(true);
-    b_changed[prefix..b_end].fill(true);
-    let (n, m) = (a_end - prefix, b_end - prefix);
-    if n * m <= 65_536 && n > 0 && m > 0 {
-        let mut lengths = vec![0u16; (n + 1) * (m + 1)];
+    let (n, m) = (a.len() - suffix, b.len() - suffix);
+    // For small edits, allow the matcher to skip an identical keyword on
+    // an earlier deleted line. Trimming it first would split "const body".
+    let prefix = if n * m > 65_536 {
+        a[..n]
+            .iter()
+            .zip(&b[..m])
+            .take_while(|(x, y)| left[(*x).clone()] == right[(*y).clone()])
+            .count()
+    } else {
+        0
+    };
+    for i in 0..prefix {
+        gap(a[i].clone(), b[i].clone());
+    }
+    let (n, m) = (n - prefix, m - prefix);
+    if n > 0 && m > 0 && n * m <= 65_536 {
+        let stride = m + 1;
+        let mut scores = vec![0u16; (n + 1) * stride];
         for i in (0..n).rev() {
+            let word = &left[a[prefix + i].clone()];
             for j in (0..m).rev() {
-                lengths[i * (m + 1) + j] = if a[prefix + i].1 == b[prefix + j].1 {
-                    1 + lengths[(i + 1) * (m + 1) + j + 1]
+                let k = i * stride + j;
+                scores[k] = if word == &right[b[prefix + j].clone()] {
+                    1 + scores[k + stride + 1]
                 } else {
-                    lengths[(i + 1) * (m + 1) + j].max(lengths[i * (m + 1) + j + 1])
+                    scores[k + stride].max(scores[k + 1])
                 };
             }
         }
         let (mut i, mut j) = (0, 0);
         while i < n && j < m {
-            if a[prefix + i].1 == b[prefix + j].1 {
-                a_changed[prefix + i] = false;
-                b_changed[prefix + j] = false;
+            let k = i * stride + j;
+            // Prefer the later occurrence of repeated keywords before an
+            // unchanged suffix, e.g. two consecutive "const" declarations.
+            if scores[k] == scores[k + stride] {
                 i += 1;
+            } else if scores[k] == scores[k + 1] {
                 j += 1;
-            } else if lengths[(i + 1) * (m + 1) + j] >= lengths[i * (m + 1) + j + 1] {
-                i += 1;
             } else {
+                gap(a[prefix + i].clone(), b[prefix + j].clone());
+                i += 1;
                 j += 1;
             }
         }
     }
-    fn ranges(chars: &[(usize, char)], changed: &[bool], length: usize) -> Vec<Range<usize>> {
-        let mut ranges = Vec::new();
-        let mut start = None;
-        for index in 0..=chars.len() {
-            let offset = chars.get(index).map_or(length, |entry| entry.0);
-            if changed.get(index) == Some(&true) {
-                if start.is_none() {
-                    start = Some(offset);
-                }
-            } else if let Some(start) = start.take() {
-                ranges.push(start..offset);
-            }
-        }
-        ranges
+    for i in (1..=suffix).rev() {
+        gap(a[a.len() - i].clone(), b[b.len() - i].clone());
     }
-    (
-        ranges(&a, &a_changed, left.len()),
-        ranges(&b, &b_changed, right.len()),
-    )
+    gap(left.len()..left.len(), right.len()..right.len());
+    changes
 }
 
 #[cfg(test)]
@@ -160,25 +253,52 @@ mod tests {
             vec![(Some(0), None), (Some(1), None)]
         );
     }
+    fn fragments<'a>(left: &'a str, right: &'a str) -> [Vec<&'a str>; 2] {
+        let [a, b] = changed_ranges(left, right);
+        [
+            a.into_iter().map(|r| &left[r.range]).collect(),
+            b.into_iter().map(|r| &right[r.range]).collect(),
+        ]
+    }
+
     #[test]
-    fn highlights_separate_edits_without_splitting_unicode() {
+    fn highlights_separate_words_without_splitting_identifiers_or_unicode() {
         let left = "名称 = old + value + 10;";
         let right = "名称 = new + value + 20;";
-        let (a, b) = changed_ranges(left, right);
         assert_eq!(
-            a.iter().map(|r| &left[r.clone()]).collect::<Vec<_>>(),
-            ["old", "1"]
+            fragments(left, right),
+            [vec!["old", "10"], vec!["new", "20"]]
         );
-        assert_eq!(
-            b.iter().map(|r| &right[r.clone()]).collect::<Vec<_>>(),
-            ["new", "2"]
-        );
-        assert_eq!(changed_ranges("甲", "甲乙"), (vec![], vec![3..6]));
-        assert_eq!(changed_ranges("same", "same"), (vec![], vec![]));
+        assert_eq!(fragments("甲", "甲乙"), [vec![], vec!["乙"]]);
+        assert_eq!(fragments("same", "same"), [Vec::<&str>::new(), vec![]]);
         let large = "甲".repeat(2000);
         assert_eq!(
-            changed_ranges(&large, &"乙".repeat(2000)),
-            (vec![0..6000], vec![0..6000])
+            changed_ranges(&large, &"乙".repeat(2000))[0][0].range,
+            0..6000
         );
+        assert_eq!(
+            fragments("const response = request(id)", "const body = readEntry(id)"),
+            [vec!["response", "request"], vec!["body", "readEntry"]]
+        );
+    }
+
+    #[test]
+    fn retains_multiline_guard_and_distinguishes_deletions_from_replacements() {
+        let old = "if (!entry || typeof entry !== 'object' || entry.id !== id\n    || typeof entry.name !== 'string') {";
+        let new = "if (entry?.id !== id || typeof entry.name !== 'string') {";
+        let [a, b] = fragments(old, new);
+        assert!(
+            a.iter()
+                .all(|part| !part.contains("name") && !part.contains("string"))
+        );
+        assert_eq!(b, ["?"]);
+        let [a, b] = changed_ranges("return entry.name", "return entry?.name");
+        assert!(a.is_empty());
+        assert!(b[0].one_sided);
+        assert_eq!(fragments("a && b", "a || b"), [vec!["&&"], vec!["||"]]);
+        let left = "  const answer = query()\n  if (!answer) return\n  const body = parse(answer)";
+        let right = "  const body = read()";
+        let [a, _] = fragments(left, right);
+        assert_eq!(a[0], "  const answer = query()\n  if (!answer) return\n");
     }
 }
