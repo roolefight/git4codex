@@ -260,14 +260,19 @@ impl Loader {
         id
     }
 
-    // Multiple selections and snapshot refreshes can happen during one UI
-    // pass. Launch only the last verification, without adding a timer.
-    pub fn dispatch(&mut self) -> bool {
+    // Let the selected file reach the display before a Windows Git launch
+    // can contend with drawing it. A cold read still starts immediately.
+    // Return true to request the next frame, even if the pointer is idle.
+    pub fn finish_frame(&mut self, initial_generation: u64) -> bool {
         let Some(read) = self.next.take() else {
             return false;
         };
         if self.generation.load(Ordering::Relaxed) != read.id {
             return false;
+        }
+        if read.visible.is_some() && read.id != initial_generation {
+            self.next = Some(read);
+            return true;
         }
         *self.pending.lock().unwrap() = Some(read);
         let _ = self.wake.try_send(());
@@ -277,7 +282,7 @@ impl Loader {
     #[cfg(test)]
     fn request(&mut self, source: Source) -> u64 {
         let id = self.queue(source, None);
-        self.dispatch();
+        self.finish_frame(0);
         id
     }
 }
@@ -406,8 +411,11 @@ mod tests {
         loader.queue(Source::Patch("discard".into()), None);
         let last = loader.queue(Source::Patch(patch.as_ref().clone()), previous());
         assert!(loader.receive.try_recv().is_err());
-        assert!(loader.dispatch());
-        assert!(!loader.dispatch());
+        assert!(loader.finish_frame(0));
+        assert_eq!(loader.next.as_ref().unwrap().id, last);
+        assert!(loader.pending.lock().unwrap().is_none());
+        assert!(loader.finish_frame(last));
+        assert!(!loader.finish_frame(last));
         let (id, result) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
         assert_eq!(id, last);
         let Loaded::Text(_, verified) = result.unwrap() else {
@@ -415,11 +423,11 @@ mod tests {
         };
         assert!(Arc::ptr_eq(&verified, &rows));
 
-        loader.queue(
+        let updated_id = loader.queue(
             Source::Patch("@@ -1 +1 @@\n-old\n+updated\n".into()),
             previous(),
         );
-        assert!(loader.dispatch());
+        assert!(loader.finish_frame(updated_id));
         let (_, result) = loader.receive.recv_timeout(Duration::from_secs(5)).unwrap();
         let Loaded::Text(_, updated) = result.unwrap() else {
             panic!("Expected changed text")
@@ -428,7 +436,7 @@ mod tests {
         assert_eq!(updated[1].right.as_ref().unwrap().1, "updated");
         loader.queue(Source::Patch("cancelled".into()), previous());
         loader.cancel();
-        assert!(!loader.dispatch());
+        assert!(!loader.finish_frame(updated_id));
     }
 
     #[test]

@@ -2151,6 +2151,7 @@ impl eframe::App for Workbench {
     }
 
     fn update(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        let initial_diff_generation = self.diff_generation;
         if !self.window_checked {
             crate::startup_checkpoint("first_update");
             if self.startup_maximized {
@@ -2490,7 +2491,7 @@ impl eframe::App for Workbench {
                 }
             }
         }
-        if self.diff_loader.dispatch() {
+        if self.diff_loader.finish_frame(initial_diff_generation) {
             ctx.request_repaint();
         }
     }
